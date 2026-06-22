@@ -102,6 +102,6 @@ class MainActivity : AppCompatActivity() {
             contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
         ) ?: return false
-        return enabled.contains(packageName)
+        return enabled.split(":").any { it.startsWith("$packageName/") }
     }
 }

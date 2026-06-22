@@ -10,8 +10,9 @@ object DnsScreenMatcher {
         // Stock Android / Pixel: class name alone is sufficient
         if (className != null && className.contains(PIXEL_CLASS_FRAGMENT)) return true
         // Samsung: broad class needs text guard to avoid false-positives
-        if (className != null && className.contains(SAMSUNG_CLASS_FRAGMENT)
-            && textList.any { it.contains(DNS_TEXT) }) return true
+        if (className != null && className.contains(SAMSUNG_CLASS_FRAGMENT)) {
+            return textList.any { it.contains(DNS_TEXT) }
+        }
         // Fallback: unknown OEM, text-only match
         // Safe because service is scoped to com.android.settings only
         if (textList.any { it.contains(DNS_TEXT) }) return true

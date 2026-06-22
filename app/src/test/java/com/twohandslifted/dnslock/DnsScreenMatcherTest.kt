@@ -37,6 +37,17 @@ class DnsScreenMatcherTest {
     }
 
     @Test
+    fun samsungClassWithPrivateDnsTextInUnrelatedContextDoesNotFallThrough() {
+        // Samsung class present but text guard fails → must return false, not fall through to fallback
+        assertFalse(
+            DnsScreenMatcher.isDnsScreen(
+                "com.android.settings.NetworkingSettingsActivity",
+                listOf("Wi-Fi Calling")  // no "Private DNS" text
+            )
+        )
+    }
+
+    @Test
     fun fallbackTextMatchOnUnknownClass() {
         assertTrue(
             DnsScreenMatcher.isDnsScreen(
