@@ -46,6 +46,23 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Enable Accessibility Permission"
+        android:layout_marginBottom="16dp"
+        android:visibility="gone"/>
+
+    <TextView
+        android:id="@+id/tvBatteryStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:padding="12dp"
+        android:layout_marginBottom="8dp"
+        android:textColor="#FFFFFF"
+        android:visibility="gone"/>
+
+    <Button
+        android:id="@+id/btnDisableBatteryOpt"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Disable Battery Optimization"
         android:visibility="gone"/>
 
 </LinearLayout>
