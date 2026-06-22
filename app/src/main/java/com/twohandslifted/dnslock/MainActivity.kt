@@ -34,7 +34,11 @@ class MainActivity : AppCompatActivity() {
         switchLock.setOnCheckedChangeListener { _, isChecked ->
             if (suppressToggle) return@setOnCheckedChangeListener
             if (isChecked) {
-                lockRepository.setLocked(true)
+                // Revert switch — require fresh PIN setup before locking.
+                suppressToggle = true
+                switchLock.isChecked = false
+                suppressToggle = false
+                PinSetupDialog().show(supportFragmentManager, PinSetupDialog.TAG)
             } else {
                 // Revert switch while waiting for PIN confirmation.
                 suppressToggle = true
@@ -61,7 +65,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun onPinSetupComplete() {
-        updateUi()
+        lockRepository.setLocked(true)
+        suppressToggle = true
+        switchLock.isChecked = true
+        suppressToggle = false
     }
 
     fun onPinVerifiedForUnlock() {
@@ -84,17 +91,11 @@ class MainActivity : AppCompatActivity() {
             btnEnableAccessibility.visibility = android.view.View.VISIBLE
         }
 
-        switchLock.isEnabled = lockRepository.isPinSet() && accessibilityEnabled
+        switchLock.isEnabled = accessibilityEnabled
 
         suppressToggle = true
         switchLock.isChecked = lockRepository.isLocked()
         suppressToggle = false
-
-        // Show PIN setup dialog on first launch (before toggle is usable).
-        if (!lockRepository.isPinSet() &&
-            supportFragmentManager.findFragmentByTag(PinSetupDialog.TAG) == null) {
-            PinSetupDialog().show(supportFragmentManager, PinSetupDialog.TAG)
-        }
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {

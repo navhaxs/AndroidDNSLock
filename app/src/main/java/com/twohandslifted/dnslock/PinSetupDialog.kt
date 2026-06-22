@@ -9,11 +9,6 @@ import androidx.fragment.app.DialogFragment
 
 class PinSetupDialog : DialogFragment() {
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        isCancelable = false // user must set a PIN or cancel (which exits the app)
-    }
-
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val view = layoutInflater.inflate(R.layout.dialog_pin_setup, null)
         val etPin = view.findViewById<EditText>(R.id.etPin)
@@ -24,7 +19,7 @@ class PinSetupDialog : DialogFragment() {
             .setMessage("Set a PIN to protect your DNS lock. You will need it to disable the lock.")
             .setView(view)
             .setPositiveButton("Set PIN", null) // overridden below to prevent auto-dismiss
-            .setNegativeButton("Cancel") { _, _ -> requireActivity().finish() }
+            .setNegativeButton("Cancel", null)
             .create()
             .also { dialog ->
                 dialog.setOnShowListener {
