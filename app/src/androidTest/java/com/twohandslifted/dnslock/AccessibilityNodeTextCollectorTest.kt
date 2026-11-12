@@ -42,6 +42,27 @@ class AccessibilityNodeTextCollectorTest {
     }
 
     @Test
+    fun contentDescriptionIsNotCollected() {
+        // Some preference rows (e.g. Firefox's "DNS over HTTPS") carry a contentDescription
+        // enumerating all their possible values for screen readers, even while collapsed —
+        // collecting it would match a settings LIST screen that merely contains the row,
+        // not just its detail screen. Only visible `text` is a reliable per-screen signal.
+        val texts = collectFromView { activity ->
+            val container = LinearLayout(activity)
+            container.addView(
+                TextView(activity).apply {
+                    text = "Visible summary"
+                    contentDescription = "Max Protection"
+                }
+            )
+            container
+        }
+
+        assertTrue(texts.any { it.contains("Visible summary") })
+        assertTrue(texts.none { it.contains("Max Protection") })
+    }
+
+    @Test
     fun nullRootReturnsEmptyList() {
         assertTrue(AccessibilityNodeTextCollector.collectVisibleText(null).isEmpty())
     }

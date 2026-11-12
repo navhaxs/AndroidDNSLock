@@ -12,6 +12,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     private val lockRepository by lazy { LockRepository(this) }
     private val throttle = EventThrottle(BROWSER_CHECK_THROTTLE_MS)
+    private val inBrowserSettingsSurface = mutableMapOf<String, Boolean>()
     private lateinit var notifManager: NotificationManager
     private lateinit var prefs: SharedPreferences
 
@@ -29,30 +30,64 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        updateBrowserSettingsSurfaceState(event)
         if (!lockRepository.isLocked()) return
         if (!isBlockedScreen(event)) return
         val success = performGlobalAction(GLOBAL_ACTION_BACK)
         if (!success) android.util.Log.w(TAG, "performGlobalAction returned false — service may have unbound transiently")
     }
 
+    /**
+     * Tracks, per browser package, whether that browser's last window-state-changed event
+     * indicated its settings surface (vs. its normal browsing UI). Runs unconditionally
+     * (not just while locked) so the flag is accurate the moment a lock is (re-)enabled.
+     */
+    private fun updateBrowserSettingsSurfaceState(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        when (val packageName = event.packageName?.toString()) {
+            CHROME_PACKAGE ->
+                inBrowserSettingsSurface[packageName] = DnsScreenMatcher.isChromeSettingsActivity(event.className?.toString())
+            FIREFOX_PACKAGE ->
+                inBrowserSettingsSurface[packageName] = DnsScreenMatcher.isFirefoxSettingsSurface(event.text)
+        }
+    }
+
     private fun isBlockedScreen(event: AccessibilityEvent): Boolean {
         val packageName = event.packageName?.toString()
         val eventType = event.eventType
-        val isWindowEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
 
         return when {
             packageName == SETTINGS_PACKAGE && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
                 DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)
 
-            packageName == CHROME_PACKAGE && isWindowEvent ->
-                throttle.shouldProceed(CHROME_PACKAGE) &&
-                    DnsScreenMatcher.isChromeSecureDnsScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
+            packageName == CHROME_PACKAGE && isBrowserDnsCandidate(packageName, eventType) ->
+                DnsScreenMatcher.isChromeSecureDnsScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
 
-            packageName == FIREFOX_PACKAGE && isWindowEvent ->
-                throttle.shouldProceed(FIREFOX_PACKAGE) &&
-                    DnsScreenMatcher.isFirefoxDohScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
+            packageName == FIREFOX_PACKAGE && isBrowserDnsCandidate(packageName, eventType) ->
+                DnsScreenMatcher.isFirefoxDohScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
 
+            else -> false
+        }
+    }
+
+    /**
+     * Gates the (expensive, privacy-sensitive) node-tree walk to only when:
+     * - the browser's last state-changed event put it in its own settings surface
+     *   (never its normal browsing UI — closes a false-positive path where ordinary
+     *   web page content containing an anchor phrase could otherwise trigger a block),
+     * - the currently active window actually belongs to that package (closes a
+     *   false-positive path via another app, e.g. in split-screen or picture-in-picture),
+     * - and, for the noisy `TYPE_WINDOW_CONTENT_CHANGED` stream, the per-package throttle
+     *   allows it. `TYPE_WINDOW_STATE_CHANGED` is never throttled — it already fires at low
+     *   frequency, and throttling it risked suppressing the one event that would have
+     *   caught the screen.
+     */
+    private fun isBrowserDnsCandidate(packageName: String, eventType: Int): Boolean {
+        if (inBrowserSettingsSurface[packageName] != true) return false
+        if (rootInActiveWindow?.packageName?.toString() != packageName) return false
+        return when (eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> true
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> throttle.shouldProceed(packageName)
             else -> false
         }
     }

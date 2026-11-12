@@ -108,4 +108,51 @@ class DnsScreenMatcherTest {
             DnsScreenMatcher.isFirefoxDohScreen(listOf("DNS over HTTPS", "Off"))
         )
     }
+
+    @Test
+    fun chromeSettingsActivityClassIsRecognised() {
+        assertTrue(
+            DnsScreenMatcher.isChromeSettingsActivity(
+                "org.chromium.chrome.browser.settings.SettingsActivity"
+            )
+        )
+    }
+
+    @Test
+    fun chromeTabbedActivityIsNotSettings() {
+        assertFalse(
+            DnsScreenMatcher.isChromeSettingsActivity(
+                "org.chromium.chrome.browser.ChromeTabbedActivity"
+            )
+        )
+    }
+
+    @Test
+    fun chromeSettingsPaneContainerIsRecognisedAsSettings() {
+        // Navigating between Chrome settings sub-screens (e.g. Privacy and security ->
+        // Use secure DNS) reports this generic container class on STATE_CHANGED, not
+        // SettingsActivity — only the very first entry into Settings reports that.
+        assertTrue(
+            DnsScreenMatcher.isChromeSettingsActivity(
+                "androidx.slidingpanelayout.widget.SlidingPaneLayout"
+            )
+        )
+    }
+
+    @Test
+    fun nullClassNameIsNotChromeSettings() {
+        assertFalse(DnsScreenMatcher.isChromeSettingsActivity(null))
+    }
+
+    @Test
+    fun firefoxSettingsTitleIsRecognised() {
+        assertTrue(DnsScreenMatcher.isFirefoxSettingsSurface(listOf("Settings")))
+    }
+
+    @Test
+    fun firefoxBrowsingTitlesAreNotSettings() {
+        assertFalse(DnsScreenMatcher.isFirefoxSettingsSurface(listOf("Firefox: New tab")))
+        assertFalse(DnsScreenMatcher.isFirefoxSettingsSurface(listOf("Firefox")))
+        assertFalse(DnsScreenMatcher.isFirefoxSettingsSurface(emptyList()))
+    }
 }

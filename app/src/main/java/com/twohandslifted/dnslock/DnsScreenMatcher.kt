@@ -16,6 +16,10 @@ object DnsScreenMatcher {
         "Max Protection"
     )
 
+    private const val CHROME_SETTINGS_ACTIVITY = "org.chromium.chrome.browser.settings.SettingsActivity"
+    private const val CHROME_SETTINGS_PANE_CONTAINER = "androidx.slidingpanelayout.widget.SlidingPaneLayout"
+    private const val FIREFOX_SETTINGS_TITLE = "Settings"
+
     fun isDnsScreen(className: String?, textList: List<CharSequence>): Boolean {
         // Stock Android / Pixel: class name alone is sufficient
         if (className != null && className.contains(PIXEL_CLASS_FRAGMENT)) return true
@@ -34,4 +38,24 @@ object DnsScreenMatcher {
 
     fun isFirefoxDohScreen(texts: List<CharSequence>): Boolean =
         FIREFOX_DOH_ANCHORS.any { anchor -> texts.any { it.contains(anchor) } }
+
+    /**
+     * True when a Chrome window-state-changed event's class name indicates its settings
+     * surface — either the one Activity used for first entry into Settings, or the
+     * generic fragment-pane container Chrome reuses for every sub-screen navigated to
+     * from there (e.g. Privacy and security -> Use secure DNS report this container
+     * class, not SettingsActivity, on each further navigation). Never true for Chrome's
+     * normal browsing UI (e.g. ChromeTabbedActivity) — the signal used to gate node-tree
+     * reads to Chrome's settings surface so ordinary web page content is never walked.
+     */
+    fun isChromeSettingsActivity(className: String?): Boolean =
+        className == CHROME_SETTINGS_ACTIVITY || className == CHROME_SETTINGS_PANE_CONTAINER
+
+    /**
+     * True only when a Firefox window-state-changed event's title is exactly "Settings"
+     * (Firefox uses one Activity for everything, so this title is the only signal that
+     * distinguishes its settings surface from ordinary browsing).
+     */
+    fun isFirefoxSettingsSurface(texts: List<CharSequence>): Boolean =
+        texts.any { it.contentEquals(FIREFOX_SETTINGS_TITLE) }
 }

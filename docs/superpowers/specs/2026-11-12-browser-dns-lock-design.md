@@ -27,9 +27,11 @@ Both browsers' settings screens were navigated on-device with `adb`, using a tem
 4. **Conclusion: event metadata alone (`className` + `event.text`) cannot identify either target screen.** The current design's `canRetrieveWindowContent="false"` — chosen for System Settings, where class name alone was sufficient — does not carry over. Detecting these two browser screens requires walking the actual window content tree (`getRootInActiveWindow()`) and searching rendered text for anchor strings that are unique to the real target screen (confirmed not to appear on the parent settings list row for either browser):
    - Chrome: **"Use your current service provider"** / **"Choose another provider"** (radio option labels, dedicated "Use secure DNS" screen only — the parent Privacy-and-security row shows only "Use secure DNS" / "Automatic", never these strings).
    - Firefox: **"Default Protection"** / **"Increased Protection"** / **"Max Protection"** (radio option labels, dedicated "DNS over HTTPS" screen only — the parent Settings row shows only "DNS over HTTPS" / its current state).
-5. **Trigger event type differs per browser**, per finding 2 vs 3:
-   - Chrome: `TYPE_WINDOW_STATE_CHANGED` fires reliably on entry to the DNS screen (low frequency — once per fragment swap). No throttling needed.
-   - Firefox: only `TYPE_WINDOW_CONTENT_CHANGED` fires, and it fires continuously (scrolling, animations, unrelated UI churn), not just on screen entry. A tree walk on every such event would be wasteful; checks must be throttled (time-based, e.g. no more than once per 250ms per package).
+5. **Trigger event type differs per browser, and Chrome needs both.** Chrome's *first* entry into a settings screen fires `TYPE_WINDOW_STATE_CHANGED` (low frequency). But navigating further within Chrome's settings (e.g. Privacy and security → Use secure DNS) reports the pane-swap via `TYPE_WINDOW_STATE_CHANGED` too, with the *same* generic `SlidingPaneLayout` class each time — confirmed live only after the first implementation shipped: checking `TYPE_WINDOW_STATE_CHANGED` alone for Chrome missed this revisit case entirely (a back-then-forward navigation bypassed the lock). Firefox never fires `TYPE_WINDOW_STATE_CHANGED` for in-app navigation at all — only a continuous stream of `TYPE_WINDOW_CONTENT_CHANGED` (scrolling, animations, unrelated UI churn). Both browsers are therefore checked on **either** event type; the content-changed stream is throttled per package (≥250ms), but `TYPE_WINDOW_STATE_CHANGED` is never throttled — it's the one event most likely to be the single signal for a transition, and throttling it risked suppressing the one check that would have caught the screen.
+6. **Text-anchor matching alone is not enough to tell "on the detail screen" from "the row is merely present."** Two further false-positive paths were found and fixed only after a full implementation was reviewed and re-tested live:
+   - **Ordinary web page content.** Once `canRetrieveWindowContent=true`, the collector walks whatever is in `rootInActiveWindow` — including a rendered web page's own accessibility tree if the active window happens to be a browsing tab containing the exact anchor text (e.g. a page that literally says "Choose another provider"). Fix: track, per package, whether the browser's *last* `TYPE_WINDOW_STATE_CHANGED` indicated its settings surface at all (Chrome: class is `SettingsActivity` or the `SlidingPaneLayout` pane container; Firefox: event text is exactly `"Settings"`) — content-changed events are only matched while that flag is true. Also closes a second path: the currently active window might belong to a different app entirely (split-screen, PiP) — checked by comparing `rootInActiveWindow.packageName` to the event's package.
+   - **Hidden `contentDescription` enumerating all preference values.** Firefox's "DNS over HTTPS" preference row carries a `contentDescription` listing its possible values (including the literal string `"Max Protection"`) for screen readers — present even while the row shows "Off" and the row is sitting on the parent Settings *list*, not its detail screen. The collector originally gathered both `node.text` and `node.contentDescription`; dropping `contentDescription` entirely (visible `text` only) closes this without losing the real detail screen's match, since Compose `Text()` composables expose their string via `text`, not `contentDescription`.
+   - A narrower residual case remains, inherent to text-anchor matching: if a user's *actual, visible* current DoH value is literally one of the three anchor words (e.g. they genuinely picked "Max Protection") **and** that row is on-screen at the moment a content-changed event fires, the parent Settings list can still be falsely bounced. Accepted as a known limitation — closing it fully would need a structural (non-text) signal Firefox does not expose.
 
 ---
 
@@ -52,13 +54,15 @@ Scope the existing `AccessibilityService` to also cover the two browser packages
 
 ### `DnsLockAccessibilityService` dispatch
 
-Per-package, per-event-type routing (this table is the thing the empirical pass above determined — it is not derivable from the Android docs alone):
+Both browsers are checked on **either** event type, gated by a settings-surface tracker (finding 6) and a package/window match check, with the noisy content-changed stream throttled per package — `TYPE_WINDOW_STATE_CHANGED` is never throttled:
 
-| `event.packageName` | event type that matters | check performed |
-|---|---|---|
-| `com.android.settings` | `TYPE_WINDOW_STATE_CHANGED` | `DnsScreenMatcher.isDnsScreen(className, event.text)` — unchanged |
-| `com.android.chrome` | `TYPE_WINDOW_STATE_CHANGED` | walk `rootInActiveWindow`, `DnsScreenMatcher.isChromeSecureDnsScreen(texts)` |
-| `org.mozilla.firefox` | `TYPE_WINDOW_CONTENT_CHANGED` | throttled (≥250ms since last check for this package) walk of `rootInActiveWindow`, `DnsScreenMatcher.isFirefoxDohScreen(texts)` |
+| `event.packageName` | event type(s) checked | gate | check performed |
+|---|---|---|---|
+| `com.android.settings` | `TYPE_WINDOW_STATE_CHANGED` | none (unchanged) | `DnsScreenMatcher.isDnsScreen(className, event.text)` |
+| `com.android.chrome` | `TYPE_WINDOW_STATE_CHANGED` or `TYPE_WINDOW_CONTENT_CHANGED` | package's settings-surface flag is true, active window's package matches; content-changed also throttled (≥250ms) | walk `rootInActiveWindow`, `DnsScreenMatcher.isChromeSecureDnsScreen(texts)` |
+| `org.mozilla.firefox` | `TYPE_WINDOW_STATE_CHANGED` or `TYPE_WINDOW_CONTENT_CHANGED` | same as Chrome | walk `rootInActiveWindow`, `DnsScreenMatcher.isFirefoxDohScreen(texts)` |
+
+The settings-surface flag is updated on every `TYPE_WINDOW_STATE_CHANGED` for a tracked browser package, unconditionally (even while unlocked, so it's accurate the instant a lock is re-enabled): Chrome's flag is `DnsScreenMatcher.isChromeSettingsActivity(className)` (true for the `SettingsActivity` root *or* the generic `SlidingPaneLayout` pane container Chrome reuses for every settings sub-screen); Firefox's is `DnsScreenMatcher.isFirefoxSettingsSurface(texts)` (true only when the event's text is exactly `"Settings"`).
 
 Any match (while `lockRepository.isLocked()`) fires `performGlobalAction(GLOBAL_ACTION_BACK)`, exactly as today — blocking happens on arrival at the dedicated screen, before the user can interact with its radio options, so no deeper handling (e.g. Chrome's "Choose another provider" sub-screen) is needed.
 
@@ -68,10 +72,12 @@ Text-only, anchor-string matchers (same shape as the existing Samsung fallback �
 
 - `isChromeSecureDnsScreen(texts: List<CharSequence>): Boolean` — true if any text node contains `"Use your current service provider"` or `"Choose another provider"`.
 - `isFirefoxDohScreen(texts: List<CharSequence>): Boolean` — true if any text node contains `"Default Protection"`, `"Increased Protection"`, or `"Max Protection"`.
+- `isChromeSettingsActivity(className: String?): Boolean` — the settings-surface gate signal for Chrome (see dispatch table above).
+- `isFirefoxSettingsSurface(texts: List<CharSequence>): Boolean` — the settings-surface gate signal for Firefox.
 
 ### New: node-tree text collector
 
-A small utility (new file) that walks an `AccessibilityNodeInfo` tree (bounded depth/node count) and returns the visible `text`/`contentDescription` strings, recycling nodes as it goes. This replaces `event.text` as the source list fed to the new matchers.
+A small utility (new file) that walks an `AccessibilityNodeInfo` tree (bounded depth/node count) and returns the visible `text` strings, recycling nodes as it goes. **Deliberately collects only `node.text`, not `node.contentDescription`** (finding 6) — some preference rows attach a `contentDescription` enumerating every possible value for screen readers, even while collapsed on the parent list, which would otherwise match a settings list screen that merely contains the row. This replaces `event.text` as the source list fed to the new matchers.
 
 ---
 
@@ -80,8 +86,11 @@ A small utility (new file) that walks an `AccessibilityNodeInfo` tree (bounded d
 | Scenario | Behavior |
 |---|---|
 | `rootInActiveWindow` is null (window content not yet attached) | Tree walk yields empty list; matcher returns false; no crash, no block (fail-safe, matches existing "OEM class name not in table" philosophy) |
-| Firefox throttle window active | Event ignored; next untthrottled content-changed event (there will be another within the 250ms window during any real navigation) re-evaluates |
-| Chrome/Firefox updates change wording of the anchor strings | Matcher stops matching; screen is reachable again (false negative, acceptable); needs a follow-up matcher update, same as the existing OEM-class-name table being "expanded via testing on real devices" |
+| Firefox/Chrome content-changed throttle window active | Event ignored; the settings-surface flag is unaffected, so the next content-changed event (or the next state-changed event, never throttled) re-evaluates |
+| Browser window active but its settings-surface flag is false (ordinary browsing, including web page content matching an anchor string) | No tree walk at all — gated out before `collectVisibleText` runs |
+| Active window belongs to a different app than the event's package (split-screen, PiP) | No match — `rootInActiveWindow.packageName` is checked against the event's package before trusting the collected text |
+| Chrome/Firefox updates change wording of the anchor strings, or the settings-surface signal (class name / "Settings" title) | Matcher/gate stops matching; screen is reachable again (false negative, acceptable); needs a follow-up update, same as the existing OEM-class-name table being "expanded via testing on real devices" |
+| User's actual DoH value is literally one of the three anchor words and that row is visible when a content-changed event fires | Known residual false positive on the parent Settings list (not the detail screen) — accepted limitation of text-anchor matching, see finding 6 |
 
 ---
 

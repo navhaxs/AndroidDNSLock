@@ -16,10 +16,13 @@ object AccessibilityNodeTextCollector {
             val node = stack.removeLast()
             visited++
 
+            // contentDescription is deliberately not collected: some preference rows
+            // (e.g. Firefox's "DNS over HTTPS") attach a contentDescription enumerating
+            // every possible value for screen readers, even while collapsed — collecting
+            // it would match any screen that merely contains the row, not just its detail
+            // screen. Only visible `text` is a reliable per-screen signal.
             val text = node.text
             if (!text.isNullOrBlank()) result.add(text)
-            val contentDescription = node.contentDescription
-            if (!contentDescription.isNullOrBlank()) result.add(contentDescription)
 
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { stack.addLast(it) }
