@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.app.NotificationCompat
 
@@ -13,6 +15,8 @@ class DnsLockAccessibilityService : AccessibilityService() {
     private val lockRepository by lazy { LockRepository(this) }
     private val throttle = EventThrottle(BROWSER_CHECK_THROTTLE_MS)
     private val inBrowserSettingsSurface = mutableMapOf<String, Boolean>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val pendingTrailingRecheck = mutableMapOf<String, Runnable>()
     private lateinit var notifManager: NotificationManager
     private lateinit var prefs: SharedPreferences
 
@@ -31,10 +35,51 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         updateBrowserSettingsSurfaceState(event)
+        scheduleTrailingRecheckIfCandidate(event)
         if (!lockRepository.isLocked()) return
         if (!isBlockedScreen(event)) return
+        performBack()
+    }
+
+    private fun performBack() {
         val success = performGlobalAction(GLOBAL_ACTION_BACK)
         if (!success) android.util.Log.w(TAG, "performGlobalAction returned false — service may have unbound transiently")
+    }
+
+    /**
+     * Compose screens (Firefox's DNS over HTTPS detail screen) can keep recomposing for a
+     * while after the window first changes, and the accessibility content-changed events
+     * driving that recomposition can stop arriving *before* every anchor is actually
+     * attached to the tree — so an immediate, per-event check can watch the whole burst
+     * and still never see all anchors at once. A debounced trailing check re-walks the
+     * tree once events for this package go quiet, catching the screen's final settled
+     * state regardless of how the immediate per-event checks fared.
+     */
+    private fun scheduleTrailingRecheckIfCandidate(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
+        val packageName = event.packageName?.toString() ?: return
+        if (packageName != CHROME_PACKAGE && packageName != FIREFOX_PACKAGE) return
+        if (inBrowserSettingsSurface[packageName] != true) return
+        if (rootInActiveWindow?.packageName?.toString() != packageName) return
+
+        pendingTrailingRecheck.remove(packageName)?.let { handler.removeCallbacks(it) }
+        val runnable = Runnable { runTrailingRecheck(packageName) }
+        pendingTrailingRecheck[packageName] = runnable
+        handler.postDelayed(runnable, TRAILING_RECHECK_DELAY_MS)
+    }
+
+    private fun runTrailingRecheck(packageName: String) {
+        pendingTrailingRecheck.remove(packageName)
+        if (!lockRepository.isLocked()) return
+        if (inBrowserSettingsSurface[packageName] != true) return
+        if (rootInActiveWindow?.packageName?.toString() != packageName) return
+        val texts = AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow)
+        val matched = when (packageName) {
+            CHROME_PACKAGE -> DnsScreenMatcher.isChromeSecureDnsScreen(texts)
+            FIREFOX_PACKAGE -> DnsScreenMatcher.isFirefoxDohScreen(texts)
+            else -> false
+        }
+        if (matched) performBack()
     }
 
     /**
@@ -96,6 +141,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
         if (::prefs.isInitialized) {
             prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         }
@@ -139,6 +185,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
         private const val SETTINGS_PACKAGE = "com.android.settings"
         private const val CHROME_PACKAGE = "com.android.chrome"
         private const val FIREFOX_PACKAGE = "org.mozilla.firefox"
-        private const val BROWSER_CHECK_THROTTLE_MS = 250L
+        private const val BROWSER_CHECK_THROTTLE_MS = 50L
+        private const val TRAILING_RECHECK_DELAY_MS = 300L
     }
 }
