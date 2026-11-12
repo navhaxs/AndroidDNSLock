@@ -71,4 +71,41 @@ class DnsScreenMatcherTest {
             )
         )
     }
+
+    @Test
+    fun chromeSecureDnsScreenMatchesOnCurrentProviderOption() {
+        assertTrue(
+            DnsScreenMatcher.isChromeSecureDnsScreen(
+                listOf("Use secure DNS", "Use your current service provider", "Secure DNS may not be available all the time")
+            )
+        )
+    }
+
+    @Test
+    fun chromeSecureDnsScreenMatchesOnChooseAnotherProviderOption() {
+        assertTrue(
+            DnsScreenMatcher.isChromeSecureDnsScreen(listOf("Choose another provider"))
+        )
+    }
+
+    @Test
+    fun chromeParentPrivacyRowDoesNotMatch() {
+        assertFalse(
+            DnsScreenMatcher.isChromeSecureDnsScreen(listOf("Use secure DNS", "Automatic"))
+        )
+    }
+
+    @Test
+    fun firefoxDohScreenMatchesOnAnyProtectionLevel() {
+        assertTrue(DnsScreenMatcher.isFirefoxDohScreen(listOf("Increased Protection")))
+        assertTrue(DnsScreenMatcher.isFirefoxDohScreen(listOf("Max Protection")))
+        assertTrue(DnsScreenMatcher.isFirefoxDohScreen(listOf("Default Protection")))
+    }
+
+    @Test
+    fun firefoxParentSettingsRowDoesNotMatch() {
+        assertFalse(
+            DnsScreenMatcher.isFirefoxDohScreen(listOf("DNS over HTTPS", "Off"))
+        )
+    }
 }
