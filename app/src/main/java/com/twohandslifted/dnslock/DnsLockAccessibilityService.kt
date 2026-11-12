@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 class DnsLockAccessibilityService : AccessibilityService() {
 
     private val lockRepository by lazy { LockRepository(this) }
+    private val throttle = EventThrottle(BROWSER_CHECK_THROTTLE_MS)
     private lateinit var notifManager: NotificationManager
     private lateinit var prefs: SharedPreferences
 
@@ -28,11 +29,32 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         if (!lockRepository.isLocked()) return
-        if (!DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)) return
+        if (!isBlockedScreen(event)) return
         val success = performGlobalAction(GLOBAL_ACTION_BACK)
         if (!success) android.util.Log.w(TAG, "performGlobalAction returned false — service may have unbound transiently")
+    }
+
+    private fun isBlockedScreen(event: AccessibilityEvent): Boolean {
+        val packageName = event.packageName?.toString()
+        val eventType = event.eventType
+        val isWindowEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+
+        return when {
+            packageName == SETTINGS_PACKAGE && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+                DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)
+
+            packageName == CHROME_PACKAGE && isWindowEvent ->
+                throttle.shouldProceed(CHROME_PACKAGE) &&
+                    DnsScreenMatcher.isChromeSecureDnsScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
+
+            packageName == FIREFOX_PACKAGE && isWindowEvent ->
+                throttle.shouldProceed(FIREFOX_PACKAGE) &&
+                    DnsScreenMatcher.isFirefoxDohScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
+
+            else -> false
+        }
     }
 
     override fun onInterrupt() = Unit
@@ -79,5 +101,9 @@ class DnsLockAccessibilityService : AccessibilityService() {
         private const val TAG = "DnsLockService"
         private const val NOTIF_CHANNEL_ID = "dns_lock_status"
         private const val NOTIF_ID = 1
+        private const val SETTINGS_PACKAGE = "com.android.settings"
+        private const val CHROME_PACKAGE = "com.android.chrome"
+        private const val FIREFOX_PACKAGE = "org.mozilla.firefox"
+        private const val BROWSER_CHECK_THROTTLE_MS = 250L
     }
 }
