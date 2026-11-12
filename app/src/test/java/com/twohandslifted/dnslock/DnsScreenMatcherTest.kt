@@ -96,16 +96,32 @@ class DnsScreenMatcherTest {
     }
 
     @Test
-    fun firefoxDohScreenMatchesOnAnyProtectionLevel() {
-        assertTrue(DnsScreenMatcher.isFirefoxDohScreen(listOf("Increased Protection")))
-        assertTrue(DnsScreenMatcher.isFirefoxDohScreen(listOf("Max Protection")))
-        assertTrue(DnsScreenMatcher.isFirefoxDohScreen(listOf("Default Protection")))
+    fun firefoxDohDetailScreenMatchesWhenMultipleProtectionLevelsVisible() {
+        // The real "DNS over HTTPS" detail screen shows all protection levels at once
+        // as a radio group — requiring >=2 distinct anchors is what tells it apart from
+        // the parent list row, which shows only the one currently-selected value.
+        assertTrue(
+            DnsScreenMatcher.isFirefoxDohScreen(
+                listOf("Off", "Default Protection", "Increased Protection", "Max Protection")
+            )
+        )
     }
 
     @Test
     fun firefoxParentSettingsRowDoesNotMatch() {
         assertFalse(
             DnsScreenMatcher.isFirefoxDohScreen(listOf("DNS over HTTPS", "Off"))
+        )
+    }
+
+    @Test
+    fun firefoxParentRowWithDefaultSummaryDoesNotMatch() {
+        // Firefox's DoH row summary reads "Default Protection" even on an untouched
+        // install (that is the actual default level) — a single anchor visible on the
+        // parent Settings list must not be mistaken for the detail screen, or the lock
+        // blocks the user from ever reaching the rest of Settings.
+        assertFalse(
+            DnsScreenMatcher.isFirefoxDohScreen(listOf("DNS over HTTPS", "Default Protection"))
         )
     }
 

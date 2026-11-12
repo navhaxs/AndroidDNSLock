@@ -36,8 +36,16 @@ object DnsScreenMatcher {
     fun isChromeSecureDnsScreen(texts: List<CharSequence>): Boolean =
         CHROME_SECURE_DNS_ANCHORS.any { anchor -> texts.any { it.contains(anchor) } }
 
+    /**
+     * The real "DNS over HTTPS" detail screen renders all protection levels at once as
+     * a radio group, so >=2 distinct anchors visible together is the signal. A single
+     * anchor is not enough: the parent Settings list row's summary shows only the one
+     * currently-selected value, and that value is "Default Protection" even on an
+     * untouched install — matching on any single anchor would block the user from ever
+     * reaching the rest of Settings.
+     */
     fun isFirefoxDohScreen(texts: List<CharSequence>): Boolean =
-        FIREFOX_DOH_ANCHORS.any { anchor -> texts.any { it.contains(anchor) } }
+        FIREFOX_DOH_ANCHORS.count { anchor -> texts.any { it.contains(anchor) } } >= 2
 
     /**
      * True when a Chrome window-state-changed event's class name indicates its settings
