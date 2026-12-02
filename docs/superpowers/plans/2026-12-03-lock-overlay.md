@@ -14,7 +14,7 @@
 
 - minSdk 24 / targetSdk 36; **no new permission** (no `SYSTEM_ALERT_WINDOW`).
 - Window type `TYPE_ACCESSIBILITY_OVERLAY`, flags include `FLAG_NOT_FOCUSABLE`; view is clickable so it consumes touches.
-- Text exactly: `DNS settings are locked`, from a string resource. Plain: opaque black background, white centred text, no other styling.
+- Text exactly: `DNS settings are locked`, from a string resource. Plain: translucent black background (alpha 204 of 255; changed from opaque at user request), white centred text, no other styling.
 - Dismissal: `cleanPollsToDismiss = 2` consecutive clean polls, `hardTimeoutMs = 3000` from first show.
 - Chrome and Firefox only. The `com.android.settings` path is untouched.
 - Commit messages: conventional-commit style, ending with `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
@@ -103,7 +103,7 @@
 
 - [ ] **Step 1: Add the string resource** `lock_overlay_text` to `strings.xml`.
 
-- [ ] **Step 2: Implement `LockOverlay`.** One `TextView` created lazily on `show()` (text from `R.string.lock_overlay_text`, white, centred via `gravity = Gravity.CENTER`, `setBackgroundColor(Color.BLACK)`, `isClickable = true`). `WindowManager.LayoutParams(MATCH_PARENT, MATCH_PARENT, TYPE_ACCESSIBILITY_OVERLAY, FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS, PixelFormat.OPAQUE)`. WindowManager from `context.getSystemService(WindowManager::class.java)`. Track attachment in a private `attached: Boolean`; set it only after a successful `addView` / `removeView`.
+- [ ] **Step 2: Implement `LockOverlay`.** One `TextView` created lazily on `show()` (text from `R.string.lock_overlay_text`, white, centred via `gravity = Gravity.CENTER`, `setBackgroundColor(Color.argb(204, 0, 0, 0))`, `isClickable = true`). `WindowManager.LayoutParams(MATCH_PARENT, MATCH_PARENT, TYPE_ACCESSIBILITY_OVERLAY, FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT)`. WindowManager from `context.getSystemService(WindowManager::class.java)`. Track attachment in a private `attached: Boolean`; set it only after a successful `addView` / `removeView`.
 
 - [ ] **Step 3: Verify it compiles**
 

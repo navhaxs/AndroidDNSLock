@@ -11,13 +11,13 @@ Browser DNS screen blocking (Chrome "Use secure DNS", Firefox "DNS over HTTPS") 
 
 ## Goals
 
-- On a Chrome or Firefox DNS-screen match, immediately show a full-screen opaque overlay reading "DNS settings are locked" that consumes all touches.
+- On a Chrome or Firefox DNS-screen match, immediately show a full-screen translucent (80% black) overlay reading "DNS settings are locked" that consumes all touches.
 - Keep it up until polls confirm the DNS screen is gone, then remove it.
 - Never trap the user: hard timeout, and removal on unlock / service teardown.
 
 ## Non-goals
 
-- Styling beyond plain text on an opaque background (explicitly requested).
+- Styling beyond plain text on a translucent background (explicitly requested).
 - The system Settings → Private DNS path (matches on a single state-changed event, has no tree walk to confirm dismissal; follow-up if wanted).
 - Blocking system gestures / nav bar / Home / Recents (an accessibility overlay cannot; if the user leaves, detection re-fires on return).
 
@@ -47,7 +47,7 @@ Browser DNS screen blocking (Chrome "Use secure DNS", Firefox "DNS over HTTPS") 
 - `onPoll(screenStillMatched: Boolean)` → while showing: matched resets the clean count; unmatched increments it. Returns whether the overlay should remain visible: hidden once `cleanPollsToDismiss` (2) consecutive clean polls, or once `hardTimeoutMs` (3000) since show.
 - `reset()` → hide unconditionally (unlock, destroy).
 
-**`LockOverlay`** (thin Android wrapper): `show()` / `hide()`, idempotent. One full-screen `TextView` (opaque black, white centred text from `strings.xml`, `isClickable = true`), `TYPE_ACCESSIBILITY_OVERLAY`, `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN`, `MATCH_PARENT`. Verified on device, not unit-tested.
+**`LockOverlay`** (thin Android wrapper): `show()` / `hide()`, idempotent. One full-screen `TextView` (80% black via alpha 204, white centred text from `strings.xml`, `isClickable = true`), `TYPE_ACCESSIBILITY_OVERLAY`, `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN`, `PixelFormat.TRANSLUCENT`, `MATCH_PARENT`. Verified on device, not unit-tested.
 
 **`DnsLockAccessibilityService`:**
 - `blockWithBack` (browser packages only): call `overlayVisibility.onMatch()`, `lockOverlay.show()`, extend the poller to cover the hard timeout, *then* `performBack()` (BACK still cooldown-limited as today).

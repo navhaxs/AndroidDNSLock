@@ -9,7 +9,7 @@ import android.view.WindowManager
 import android.widget.TextView
 
 /**
- * One full-screen, opaque, touch-swallowing window reading "DNS settings are locked".
+ * One full-screen, translucent-black, touch-swallowing window reading "DNS settings are locked".
  * Uses TYPE_ACCESSIBILITY_OVERLAY, so it needs no permission beyond the accessibility
  * service itself; [context] must be that service. Non-focusable so it neither steals
  * window focus (rootInActiveWindow must keep resolving to the browser underneath) nor the IME.
@@ -29,7 +29,7 @@ class LockOverlay(private val context: Context) {
             val overlay = view ?: TextView(context).apply {
                 text = context.getString(R.string.lock_overlay_text)
                 setTextColor(Color.WHITE)
-                setBackgroundColor(Color.BLACK)
+                setBackgroundColor(Color.argb(BACKGROUND_ALPHA, 0, 0, 0))
                 gravity = Gravity.CENTER
                 textSize = 24f
                 isClickable = true
@@ -41,7 +41,7 @@ class LockOverlay(private val context: Context) {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.OPAQUE
+                PixelFormat.TRANSLUCENT // OPAQUE would ignore the background alpha
             )
             windowManager.addView(overlay, params)
             attached = true
@@ -65,5 +65,6 @@ class LockOverlay(private val context: Context) {
 
     private companion object {
         const val TAG = "DnsLockService"
+        const val BACKGROUND_ALPHA = 204 // 80% black; 255 = fully opaque
     }
 }
