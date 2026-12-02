@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">DNS Lock</string>
+    <string name="lock_overlay_text">DNS settings are locked</string>
 </resources>

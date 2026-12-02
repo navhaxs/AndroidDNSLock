@@ -1,0 +1,69 @@
+package com.twohandslifted.dnslock
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.util.Log
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
+
+/**
+ * One full-screen, opaque, touch-swallowing window reading "DNS settings are locked".
+ * Uses TYPE_ACCESSIBILITY_OVERLAY, so it needs no permission beyond the accessibility
+ * service itself; [context] must be that service. Non-focusable so it neither steals
+ * window focus (rootInActiveWindow must keep resolving to the browser underneath) nor the IME.
+ *
+ * Both calls are idempotent and never throw: a failure to add or remove the window must not
+ * crash the service or stop BACK from being sent.
+ */
+class LockOverlay(private val context: Context) {
+
+    private var view: TextView? = null
+    private var attached = false
+
+    fun show() {
+        if (attached) return
+        try {
+            val windowManager = context.getSystemService(WindowManager::class.java)
+            val overlay = view ?: TextView(context).apply {
+                text = context.getString(R.string.lock_overlay_text)
+                setTextColor(Color.WHITE)
+                setBackgroundColor(Color.BLACK)
+                gravity = Gravity.CENTER
+                textSize = 24f
+                isClickable = true
+            }.also { view = it }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.OPAQUE
+            )
+            windowManager.addView(overlay, params)
+            attached = true
+            Log.d(TAG, "overlay show")
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "overlay show failed", e)
+        }
+    }
+
+    fun hide() {
+        if (!attached) return
+        try {
+            context.getSystemService(WindowManager::class.java).removeView(view)
+            attached = false
+            Log.d(TAG, "overlay hide")
+        } catch (e: RuntimeException) {
+            attached = false
+            Log.w(TAG, "overlay hide failed", e)
+        }
+    }
+
+    private companion object {
+        const val TAG = "DnsLockService"
+    }
+}
