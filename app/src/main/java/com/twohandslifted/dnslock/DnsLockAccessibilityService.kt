@@ -15,6 +15,8 @@ class DnsLockAccessibilityService : AccessibilityService() {
     private val lockRepository by lazy { LockRepository(this) }
     private val throttle = EventThrottle(BROWSER_CHECK_THROTTLE_MS)
     private val backThrottle = EventThrottle(BACK_COOLDOWN_MS)
+    private val overlayVisibility = OverlayVisibility()
+    private val lockOverlay by lazy { LockOverlay(this) }
     private var chromeInSettingsSurface = false
     private val handler = Handler(Looper.getMainLooper())
     private val poller = DeadlinePoller(
@@ -28,6 +30,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         updateNotification()
+        if (!lockRepository.isLocked()) hideOverlay()
     }
 
     override fun onServiceConnected() {
@@ -64,8 +67,17 @@ class DnsLockAccessibilityService : AccessibilityService() {
             performBack()
             return
         }
+        // Cover the screen before BACK so no touch can land on it while BACK is in flight.
+        // BACK is sent regardless: LockOverlay never throws.
+        overlayVisibility.onMatch()
+        lockOverlay.show()
         poller.extend(packageName, POST_BACK_RECHECK_MS)
         if (backThrottle.shouldProceed(packageName)) performBack()
+    }
+
+    private fun hideOverlay() {
+        overlayVisibility.reset()
+        lockOverlay.hide()
     }
 
     /**
@@ -85,9 +97,20 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     private fun pollBrowser(packageName: String) {
-        if (!lockRepository.isLocked()) return
-        if (!isGateOpen(packageName)) return
-        if (browserShowsDnsScreen(packageName)) blockWithBack(packageName)
+        if (!lockRepository.isLocked()) {
+            hideOverlay()
+            return
+        }
+        // Gate closed (Chrome left settings) or another app active counts as "clean".
+        val matched = isGateOpen(packageName) && browserShowsDnsScreen(packageName)
+        if (overlayVisibility.isShowing) {
+            if (overlayVisibility.onPoll(matched)) {
+                poller.extend(packageName, RECHECK_INTERVAL_MS * 2)
+            } else {
+                lockOverlay.hide()
+            }
+        }
+        if (matched) blockWithBack(packageName)
     }
 
     /**
@@ -172,6 +195,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
         super.onDestroy()
         poller.cancelAll()
         handler.removeCallbacksAndMessages(null)
+        hideOverlay()
         if (::prefs.isInitialized) {
             prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
         }
