@@ -14,9 +14,15 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     private val lockRepository by lazy { LockRepository(this) }
     private val throttle = EventThrottle(BROWSER_CHECK_THROTTLE_MS)
-    private val inBrowserSettingsSurface = mutableMapOf<String, Boolean>()
+    private val backThrottle = EventThrottle(BACK_COOLDOWN_MS)
+    private var chromeInSettingsSurface = false
     private val handler = Handler(Looper.getMainLooper())
-    private val pendingTrailingRecheck = mutableMapOf<String, Runnable>()
+    private val poller = DeadlinePoller(
+        intervalMs = RECHECK_INTERVAL_MS,
+        onPoll = ::pollBrowser,
+        postDelayed = { runnable, delayMs -> handler.postDelayed(runnable, delayMs) },
+        removeCallbacks = { runnable -> handler.removeCallbacks(runnable) }
+    )
     private lateinit var notifManager: NotificationManager
     private lateinit var prefs: SharedPreferences
 
@@ -34,11 +40,11 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        updateBrowserSettingsSurfaceState(event)
-        scheduleTrailingRecheckIfCandidate(event)
+        updateChromeSettingsSurfaceState(event)
         if (!lockRepository.isLocked()) return
+        keepWatchingBrowserAfterContentChange(event)
         if (!isBlockedScreen(event)) return
-        performBack()
+        blockWithBack(event.packageName?.toString())
     }
 
     private fun performBack() {
@@ -47,53 +53,84 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Compose screens (Firefox's DNS over HTTPS detail screen) can keep recomposing for a
-     * while after the window first changes, and the accessibility content-changed events
-     * driving that recomposition can stop arriving *before* every anchor is actually
-     * attached to the tree — so an immediate, per-event check can watch the whole burst
-     * and still never see all anchors at once. A debounced trailing check re-walks the
-     * tree once events for this package go quiet, catching the screen's final settled
-     * state regardless of how the immediate per-event checks fared.
+     * Sends BACK for a browser screen match, at most once per [BACK_COOLDOWN_MS], and keeps
+     * polling afterwards. If the BACK was swallowed (mid-transition, consumed by a popup)
+     * the screen is still there on the next poll and — once the cooldown allows — it is
+     * sent again. The cooldown also stops the immediate and polled checks from both
+     * matching the same screen and double-popping out of Settings entirely.
      */
-    private fun scheduleTrailingRecheckIfCandidate(event: AccessibilityEvent) {
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
-        val packageName = event.packageName?.toString() ?: return
-        if (packageName != CHROME_PACKAGE && packageName != FIREFOX_PACKAGE) return
-        if (inBrowserSettingsSurface[packageName] != true) return
-        if (rootInActiveWindow?.packageName?.toString() != packageName) return
-
-        pendingTrailingRecheck.remove(packageName)?.let { handler.removeCallbacks(it) }
-        val runnable = Runnable { runTrailingRecheck(packageName) }
-        pendingTrailingRecheck[packageName] = runnable
-        handler.postDelayed(runnable, TRAILING_RECHECK_DELAY_MS)
-    }
-
-    private fun runTrailingRecheck(packageName: String) {
-        pendingTrailingRecheck.remove(packageName)
-        if (!lockRepository.isLocked()) return
-        if (inBrowserSettingsSurface[packageName] != true) return
-        if (rootInActiveWindow?.packageName?.toString() != packageName) return
-        val texts = AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow)
-        val matched = when (packageName) {
-            CHROME_PACKAGE -> DnsScreenMatcher.isChromeSecureDnsScreen(texts)
-            FIREFOX_PACKAGE -> DnsScreenMatcher.isFirefoxDohScreen(texts)
-            else -> false
+    private fun blockWithBack(packageName: String?) {
+        if (packageName == null || (packageName != CHROME_PACKAGE && packageName != FIREFOX_PACKAGE)) {
+            performBack()
+            return
         }
-        if (matched) performBack()
+        poller.extend(packageName, POST_BACK_RECHECK_MS)
+        if (backThrottle.shouldProceed(packageName)) performBack()
     }
 
     /**
-     * Tracks, per browser package, whether that browser's last window-state-changed event
-     * indicated its settings surface (vs. its normal browsing UI). Runs unconditionally
-     * (not just while locked) so the flag is accurate the moment a lock is (re-)enabled.
+     * Compose screens (Firefox's DNS over HTTPS detail screen) can keep recomposing for a
+     * while after the window first changes, and the accessibility events driving that can
+     * stop arriving *before* every anchor is attached to the tree (events are also coalesced
+     * by `notificationTimeout`). So "events went quiet" does not mean "tree settled": after
+     * any qualifying content change we keep re-walking the tree on a fixed cadence for a
+     * bounded window, rather than betting on one trailing look.
      */
-    private fun updateBrowserSettingsSurfaceState(event: AccessibilityEvent) {
+    private fun keepWatchingBrowserAfterContentChange(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
+        val packageName = event.packageName?.toString() ?: return
+        if (packageName != CHROME_PACKAGE && packageName != FIREFOX_PACKAGE) return
+        if (!isGateOpen(packageName)) return
+        poller.extend(packageName, RECHECK_WINDOW_MS)
+    }
+
+    private fun pollBrowser(packageName: String) {
+        if (!lockRepository.isLocked()) return
+        if (!isGateOpen(packageName)) return
+        if (browserShowsDnsScreen(packageName)) blockWithBack(packageName)
+    }
+
+    /**
+     * Chrome fires a window-state-changed event with a distinguishable class on every
+     * settings pane swap, so we track whether we are in its settings surface. Runs
+     * unconditionally (not just while locked) so the flag is accurate the moment a lock is
+     * (re-)enabled.
+     *
+     * Firefox is deliberately NOT tracked this way: it fires no window event for in-app
+     * navigation, and *any* other state-changed event (app resume, dialog, popup, rotation)
+     * would flip a "last event was Settings" flag to false and silently disable detection
+     * while the user is still inside Settings. Firefox instead relies on the matcher plus
+     * excluding rendered web content from the tree walk (see [FIREFOX_WEB_CONTENT_CLASSES]).
+     */
+    private fun updateChromeSettingsSurfaceState(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        when (val packageName = event.packageName?.toString()) {
+        if (event.packageName?.toString() != CHROME_PACKAGE) return
+        chromeInSettingsSurface = DnsScreenMatcher.isChromeSettingsActivity(event.className?.toString())
+    }
+
+    /** Whether it is acceptable to walk this browser's node tree right now. */
+    private fun isGateOpen(packageName: String): Boolean = when (packageName) {
+        CHROME_PACKAGE -> chromeInSettingsSurface
+        FIREFOX_PACKAGE -> true
+        else -> false
+    }
+
+    private fun browserShowsDnsScreen(packageName: String): Boolean {
+        val root = rootInActiveWindow ?: return false
+        // The active window must belong to the browser (closes a false-positive path via
+        // another app, e.g. split-screen or picture-in-picture).
+        if (root.packageName?.toString() != packageName) return false
+        return when (packageName) {
             CHROME_PACKAGE ->
-                inBrowserSettingsSurface[packageName] = DnsScreenMatcher.isChromeSettingsActivity(event.className?.toString())
+                DnsScreenMatcher.isChromeSecureDnsScreen(AccessibilityNodeTextCollector.collectVisibleText(root))
             FIREFOX_PACKAGE ->
-                inBrowserSettingsSurface[packageName] = DnsScreenMatcher.isFirefoxSettingsSurface(event.text)
+                DnsScreenMatcher.isFirefoxDohScreen(
+                    AccessibilityNodeTextCollector.collectVisibleText(
+                        root,
+                        skipSubtreeClassNameFragments = FIREFOX_WEB_CONTENT_CLASSES
+                    )
+                )
+            else -> false
         }
     }
 
@@ -105,31 +142,23 @@ class DnsLockAccessibilityService : AccessibilityService() {
             packageName == SETTINGS_PACKAGE && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
                 DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)
 
-            packageName == CHROME_PACKAGE && isBrowserDnsCandidate(packageName, eventType) ->
-                DnsScreenMatcher.isChromeSecureDnsScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
-
-            packageName == FIREFOX_PACKAGE && isBrowserDnsCandidate(packageName, eventType) ->
-                DnsScreenMatcher.isFirefoxDohScreen(AccessibilityNodeTextCollector.collectVisibleText(rootInActiveWindow))
+            (packageName == CHROME_PACKAGE || packageName == FIREFOX_PACKAGE) &&
+                isBrowserDnsCandidate(packageName, eventType) ->
+                browserShowsDnsScreen(packageName)
 
             else -> false
         }
     }
 
     /**
-     * Gates the (expensive, privacy-sensitive) node-tree walk to only when:
-     * - the browser's last state-changed event put it in its own settings surface
-     *   (never its normal browsing UI — closes a false-positive path where ordinary
-     *   web page content containing an anchor phrase could otherwise trigger a block),
-     * - the currently active window actually belongs to that package (closes a
-     *   false-positive path via another app, e.g. in split-screen or picture-in-picture),
-     * - and, for the noisy `TYPE_WINDOW_CONTENT_CHANGED` stream, the per-package throttle
-     *   allows it. `TYPE_WINDOW_STATE_CHANGED` is never throttled — it already fires at low
-     *   frequency, and throttling it risked suppressing the one event that would have
-     *   caught the screen.
+     * Gates the (expensive, privacy-sensitive) node-tree walk to only when [isGateOpen]
+     * and, for the noisy `TYPE_WINDOW_CONTENT_CHANGED` stream, the per-package throttle
+     * allows it. `TYPE_WINDOW_STATE_CHANGED` is never throttled — it already fires at low
+     * frequency, and throttling it risked suppressing the one event that would have
+     * caught the screen.
      */
     private fun isBrowserDnsCandidate(packageName: String, eventType: Int): Boolean {
-        if (inBrowserSettingsSurface[packageName] != true) return false
-        if (rootInActiveWindow?.packageName?.toString() != packageName) return false
+        if (!isGateOpen(packageName)) return false
         return when (eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> true
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> throttle.shouldProceed(packageName)
@@ -141,6 +170,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        poller.cancelAll()
         handler.removeCallbacksAndMessages(null)
         if (::prefs.isInitialized) {
             prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -186,6 +216,12 @@ class DnsLockAccessibilityService : AccessibilityService() {
         private const val CHROME_PACKAGE = "com.android.chrome"
         private const val FIREFOX_PACKAGE = "org.mozilla.firefox"
         private const val BROWSER_CHECK_THROTTLE_MS = 50L
-        private const val TRAILING_RECHECK_DELAY_MS = 300L
+        private const val RECHECK_INTERVAL_MS = 150L
+        private const val RECHECK_WINDOW_MS = 2000L
+        private const val POST_BACK_RECHECK_MS = 1500L
+        private const val BACK_COOLDOWN_MS = 500L
+
+        /** Class-name fragments of Firefox's rendered-web-content views; never walked. */
+        private val FIREFOX_WEB_CONTENT_CLASSES = listOf("GeckoView")
     }
 }

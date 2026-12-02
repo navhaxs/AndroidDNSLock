@@ -161,14 +161,31 @@ class DnsScreenMatcherTest {
     }
 
     @Test
-    fun firefoxSettingsTitleIsRecognised() {
-        assertTrue(DnsScreenMatcher.isFirefoxSettingsSurface(listOf("Settings")))
+    fun firefoxMatchesWithJustTwoOfTheAnchors() {
+        // Compose may have attached only part of the radio group when we look.
+        assertTrue(
+            DnsScreenMatcher.isFirefoxDohScreen(listOf("Increased Protection", "Max Protection"))
+        )
     }
 
     @Test
-    fun firefoxBrowsingTitlesAreNotSettings() {
-        assertFalse(DnsScreenMatcher.isFirefoxSettingsSurface(listOf("Firefox: New tab")))
-        assertFalse(DnsScreenMatcher.isFirefoxSettingsSurface(listOf("Firefox")))
-        assertFalse(DnsScreenMatcher.isFirefoxSettingsSurface(emptyList()))
+    fun firefoxDuplicateSingleAnchorDoesNotMatch() {
+        // Same anchor twice is still one distinct anchor.
+        assertFalse(
+            DnsScreenMatcher.isFirefoxDohScreen(listOf("Default Protection", "Default Protection"))
+        )
+    }
+
+    @Test
+    fun firefoxMatchesWhenAnchorsAreInsideLongerMergedRowText() {
+        // Compose merges a radio row's children into one node's text.
+        assertTrue(
+            DnsScreenMatcher.isFirefoxDohScreen(
+                listOf(
+                    "Default Protection, Firefox decides when to use secure DNS",
+                    "Increased Protection, Choose your trusted provider"
+                )
+            )
+        )
     }
 }

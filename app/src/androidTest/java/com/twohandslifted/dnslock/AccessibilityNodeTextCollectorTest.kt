@@ -63,6 +63,25 @@ class AccessibilityNodeTextCollectorTest {
     }
 
     @Test
+    fun skipsSubtreesWhoseClassNameMatches() {
+        // Rendered web content (Firefox's GeckoView) must never be walked: it is where
+        // arbitrary page text could spoof an anchor phrase.
+        val texts = collectFromView(skipFragments = listOf("FakeGeckoView")) { activity ->
+            val outer = LinearLayout(activity)
+            outer.addView(TextView(activity).apply { text = "Browser chrome" })
+            val web = FakeGeckoView(activity)
+            web.addView(TextView(activity).apply { text = "Max Protection" })
+            outer.addView(web)
+            outer
+        }
+
+        assertTrue(texts.any { it.contains("Browser chrome") })
+        assertTrue(texts.none { it.contains("Max Protection") })
+    }
+
+    private class FakeGeckoView(context: android.content.Context) : LinearLayout(context)
+
+    @Test
     fun nullRootReturnsEmptyList() {
         assertTrue(AccessibilityNodeTextCollector.collectVisibleText(null).isEmpty())
     }
@@ -82,6 +101,7 @@ class AccessibilityNodeTextCollectorTest {
 
     private fun collectFromView(
         maxNodes: Int = 500,
+        skipFragments: List<String> = emptyList(),
         buildView: (MainActivity) -> LinearLayout
     ): List<CharSequence> {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -95,7 +115,7 @@ class AccessibilityNodeTextCollectorTest {
         // rootInActiveWindow). UiAutomation.rootInActiveWindow is that path in a test.
         val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
         val root = uiAutomation.rootInActiveWindow
-        val texts = AccessibilityNodeTextCollector.collectVisibleText(root, maxNodes)
+        val texts = AccessibilityNodeTextCollector.collectVisibleText(root, maxNodes, skipFragments)
         scenario.close()
         return texts
     }

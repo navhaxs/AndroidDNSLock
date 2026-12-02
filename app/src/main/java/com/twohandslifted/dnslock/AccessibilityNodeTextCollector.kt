@@ -4,7 +4,17 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 object AccessibilityNodeTextCollector {
 
-    fun collectVisibleText(root: AccessibilityNodeInfo?, maxNodes: Int = 500): List<CharSequence> {
+    /**
+     * @param skipSubtreeClassNameFragments nodes whose className contains any of these are
+     * neither read nor descended into. Used to keep rendered web page content (e.g. Firefox's
+     * GeckoView) out of the walk: it is both irrelevant to browser-UI matching and the only
+     * place arbitrary page text could spoof an anchor phrase.
+     */
+    fun collectVisibleText(
+        root: AccessibilityNodeInfo?,
+        maxNodes: Int = 500,
+        skipSubtreeClassNameFragments: List<String> = emptyList()
+    ): List<CharSequence> {
         if (root == null) return emptyList()
 
         val result = mutableListOf<CharSequence>()
@@ -15,6 +25,13 @@ object AccessibilityNodeTextCollector {
         while (stack.isNotEmpty() && visited < maxNodes) {
             val node = stack.removeLast()
             visited++
+
+            val className = node.className?.toString()
+            if (className != null && skipSubtreeClassNameFragments.any { className.contains(it) }) {
+                @Suppress("DEPRECATION")
+                node.recycle()
+                continue
+            }
 
             // contentDescription is deliberately not collected: some preference rows
             // (e.g. Firefox's "DNS over HTTPS") attach a contentDescription enumerating

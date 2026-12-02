@@ -18,7 +18,6 @@ object DnsScreenMatcher {
 
     private const val CHROME_SETTINGS_ACTIVITY = "org.chromium.chrome.browser.settings.SettingsActivity"
     private const val CHROME_SETTINGS_PANE_CONTAINER = "androidx.slidingpanelayout.widget.SlidingPaneLayout"
-    private const val FIREFOX_SETTINGS_TITLE = "Settings"
 
     fun isDnsScreen(className: String?, textList: List<CharSequence>): Boolean {
         // Stock Android / Pixel: class name alone is sufficient
@@ -59,11 +58,4 @@ object DnsScreenMatcher {
     fun isChromeSettingsActivity(className: String?): Boolean =
         className == CHROME_SETTINGS_ACTIVITY || className == CHROME_SETTINGS_PANE_CONTAINER
 
-    /**
-     * True only when a Firefox window-state-changed event's title is exactly "Settings"
-     * (Firefox uses one Activity for everything, so this title is the only signal that
-     * distinguishes its settings surface from ordinary browsing).
-     */
-    fun isFirefoxSettingsSurface(texts: List<CharSequence>): Boolean =
-        texts.any { it.contentEquals(FIREFOX_SETTINGS_TITLE) }
 }
