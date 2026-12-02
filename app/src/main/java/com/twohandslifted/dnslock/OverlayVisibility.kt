@@ -4,12 +4,14 @@ import android.os.SystemClock
 
 /**
  * Decides when the lock overlay stays up. An "episode" starts on the first match and ends
- * after [cleanPollsToDismiss] consecutive polls that no longer match, or [hardTimeoutMs]
- * after it started — whichever comes first — so the overlay can never trap the user even if
- * detection keeps matching (e.g. a persistent false positive).
+ * after [cleanPollsToDismiss] consecutive polls that no longer match — but never sooner than
+ * [minShowMs] after it started, so a fast BACK can't turn the overlay into an unreadable
+ * flash — or [hardTimeoutMs] after it started, whichever comes first, so the overlay can
+ * never trap the user even if detection keeps matching (e.g. a persistent false positive).
  */
 class OverlayVisibility(
     private val cleanPollsToDismiss: Int = 2,
+    private val minShowMs: Long = 1000L,
     private val hardTimeoutMs: Long = 3000L,
     private val nowMs: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
@@ -33,7 +35,9 @@ class OverlayVisibility(
     fun onPoll(screenStillMatched: Boolean): Boolean {
         if (!isShowing) return false
         cleanPolls = if (screenStillMatched) 0 else cleanPolls + 1
-        if (cleanPolls >= cleanPollsToDismiss || nowMs() - shownAtMs >= hardTimeoutMs) {
+        val shownForMs = nowMs() - shownAtMs
+        val cleanLongEnough = cleanPolls >= cleanPollsToDismiss && shownForMs >= minShowMs
+        if (cleanLongEnough || shownForMs >= hardTimeoutMs) {
             isShowing = false
         }
         return isShowing

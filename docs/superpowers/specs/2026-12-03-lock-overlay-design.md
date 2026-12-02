@@ -12,7 +12,7 @@ Browser DNS screen blocking (Chrome "Use secure DNS", Firefox "DNS over HTTPS") 
 ## Goals
 
 - On a Chrome or Firefox DNS-screen match, immediately show a full-screen translucent (80% black) overlay reading "DNS settings are locked" that consumes all touches.
-- Keep it up until polls confirm the DNS screen is gone, then remove it.
+- Keep it up until polls confirm the DNS screen is gone, then remove it — but never for less than a minimum of 1000ms, so a fast BACK can't leave an unreadable flash (added after first device test, at user request).
 - Never trap the user: hard timeout, and removal on unlock / service teardown.
 
 ## Non-goals
@@ -44,7 +44,7 @@ Browser DNS screen blocking (Chrome "Use secure DNS", Firefox "DNS over HTTPS") 
 
 **`OverlayVisibility`** (pure Kotlin, JVM-unit-tested, injected clock): owns the show/hide decision.
 - `onMatch()` → marks showing, records show time, resets clean-poll count.
-- `onPoll(screenStillMatched: Boolean)` → while showing: matched resets the clean count; unmatched increments it. Returns whether the overlay should remain visible: hidden once `cleanPollsToDismiss` (2) consecutive clean polls, or once `hardTimeoutMs` (3000) since show.
+- `onPoll(screenStillMatched: Boolean)` → while showing: matched resets the clean count; unmatched increments it. Returns whether the overlay should remain visible: hidden once `cleanPollsToDismiss` (2) consecutive clean polls **and** at least `minShowMs` (1000) since show, or unconditionally once `hardTimeoutMs` (3000) since show.
 - `reset()` → hide unconditionally (unlock, destroy).
 
 **`LockOverlay`** (thin Android wrapper): `show()` / `hide()`, idempotent. One full-screen `TextView` (80% black via alpha 204, white centred text from `strings.xml`, `isClickable = true`), `TYPE_ACCESSIBILITY_OVERLAY`, `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN`, `PixelFormat.TRANSLUCENT`, `MATCH_PARENT`. Verified on device, not unit-tested.

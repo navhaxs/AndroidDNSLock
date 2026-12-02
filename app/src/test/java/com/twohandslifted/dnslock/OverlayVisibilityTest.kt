@@ -7,7 +7,8 @@ import org.junit.Test
 class OverlayVisibilityTest {
 
     private var time = 0L
-    private val v = OverlayVisibility(nowMs = { time })
+    // minShowMs = 0 so the pre-existing dismissal/timeout tests isolate their own rule.
+    private val v = OverlayVisibility(minShowMs = 0L, nowMs = { time })
 
     @Test
     fun notShowingInitially() {
@@ -99,5 +100,56 @@ class OverlayVisibilityTest {
         v.reset()
         assertFalse(v.isShowing)
         assertFalse(v.onPoll(true))
+    }
+
+    @Test
+    fun cleanPollsDoNotDismissBeforeMinimumDisplayTime() {
+        val withMin = OverlayVisibility(minShowMs = 1000L, nowMs = { time })
+        time = 0L
+        withMin.onMatch()
+        time = 100L
+        withMin.onPoll(false)
+        time = 200L
+        assertTrue(withMin.onPoll(false)) // two clean polls, but too early
+        assertTrue(withMin.isShowing)
+    }
+
+    @Test
+    fun dismissesOnFirstCleanPollAfterMinimumDisplayTime() {
+        val withMin = OverlayVisibility(minShowMs = 1000L, nowMs = { time })
+        time = 0L
+        withMin.onMatch()
+        time = 100L
+        withMin.onPoll(false)
+        time = 200L
+        withMin.onPoll(false)
+        time = 999L
+        assertTrue(withMin.onPoll(false))
+        time = 1000L
+        assertFalse(withMin.onPoll(false))
+        assertFalse(withMin.isShowing)
+    }
+
+    @Test
+    fun matchedPollAfterMinimumStillResetsCleanStreak() {
+        val withMin = OverlayVisibility(minShowMs = 1000L, nowMs = { time })
+        time = 0L
+        withMin.onMatch()
+        time = 1000L
+        withMin.onPoll(false)
+        withMin.onPoll(true)
+        assertTrue(withMin.onPoll(false)) // streak restarted, one clean poll is not enough
+    }
+
+    @Test
+    fun defaultMinimumDisplayTimeIsOneSecond() {
+        val defaults = OverlayVisibility(nowMs = { time })
+        time = 0L
+        defaults.onMatch()
+        time = 999L
+        defaults.onPoll(false)
+        assertTrue(defaults.onPoll(false))
+        time = 1000L
+        assertFalse(defaults.onPoll(false))
     }
 }
