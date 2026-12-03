@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.app.NotificationCompat
 
@@ -47,12 +48,14 @@ class DnsLockAccessibilityService : AccessibilityService() {
         if (!lockRepository.isLocked()) return
         keepWatchingBrowserAfterContentChange(event)
         if (!isBlockedScreen(event)) return
+        Log.d(TAG, "diag: event-match pkg=${event.packageName} type=${event.eventType} class=${event.className}")
         blockWithBack(event.packageName?.toString())
     }
 
     private fun performBack() {
         val success = performGlobalAction(GLOBAL_ACTION_BACK)
-        if (!success) android.util.Log.w(TAG, "performGlobalAction returned false — service may have unbound transiently")
+        Log.d(TAG, "diag: BACK sent success=$success")
+        if (!success) Log.w(TAG, "performGlobalAction returned false — service may have unbound transiently")
     }
 
     /**
@@ -69,10 +72,13 @@ class DnsLockAccessibilityService : AccessibilityService() {
         }
         // Cover the screen before BACK so no touch can land on it while BACK is in flight.
         // BACK is sent regardless: LockOverlay never throws.
+        val wasShowing = overlayVisibility.isShowing
         overlayVisibility.onMatch()
         lockOverlay.show()
         poller.extend(packageName, POST_BACK_RECHECK_MS)
-        if (backThrottle.shouldProceed(packageName)) performBack()
+        val backAllowed = backThrottle.shouldProceed(packageName)
+        Log.d(TAG, "diag: block pkg=$packageName overlayWasShowing=$wasShowing backAllowed=$backAllowed")
+        if (backAllowed) performBack()
     }
 
     private fun hideOverlay() {
@@ -102,9 +108,12 @@ class DnsLockAccessibilityService : AccessibilityService() {
             return
         }
         // Gate closed (Chrome left settings) or another app active counts as "clean".
-        val matched = isGateOpen(packageName) && browserShowsDnsScreen(packageName)
+        val gateOpen = isGateOpen(packageName)
+        val matched = gateOpen && browserShowsDnsScreen(packageName)
         if (overlayVisibility.isShowing) {
-            if (overlayVisibility.onPoll(matched)) {
+            val remain = overlayVisibility.onPoll(matched)
+            Log.d(TAG, "diag: poll pkg=$packageName gateOpen=$gateOpen matched=$matched overlayRemains=$remain")
+            if (remain) {
                 poller.extend(packageName, RECHECK_INTERVAL_MS * 2)
             } else {
                 lockOverlay.hide()
@@ -139,22 +148,41 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     private fun browserShowsDnsScreen(packageName: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = rootInActiveWindow
+        val rootPackage = root?.packageName?.toString()
         // The active window must belong to the browser (closes a false-positive path via
         // another app, e.g. split-screen or picture-in-picture).
-        if (root.packageName?.toString() != packageName) return false
-        return when (packageName) {
-            CHROME_PACKAGE ->
-                DnsScreenMatcher.isChromeSecureDnsScreen(AccessibilityNodeTextCollector.collectVisibleText(root))
-            FIREFOX_PACKAGE ->
-                DnsScreenMatcher.isFirefoxDohScreen(
-                    AccessibilityNodeTextCollector.collectVisibleText(
-                        root,
-                        skipSubtreeClassNameFragments = FIREFOX_WEB_CONTENT_CLASSES
-                    )
-                )
-            else -> false
+        if (root == null || rootPackage != packageName) {
+            diagWalk("walk skipped pkg=$packageName rootNull=${root == null} rootPkg=$rootPackage", force = false)
+            return false
         }
+        val texts = when (packageName) {
+            CHROME_PACKAGE -> AccessibilityNodeTextCollector.collectVisibleText(root)
+            FIREFOX_PACKAGE -> AccessibilityNodeTextCollector.collectVisibleText(
+                root,
+                skipSubtreeClassNameFragments = FIREFOX_WEB_CONTENT_CLASSES
+            )
+            else -> return false
+        }
+        val matched = when (packageName) {
+            CHROME_PACKAGE -> DnsScreenMatcher.isChromeSecureDnsScreen(texts)
+            else -> DnsScreenMatcher.isFirefoxDohScreen(texts)
+        }
+        // Counts and class only — never the text itself.
+        diagWalk(
+            "walk pkg=$packageName rootClass=${root.className} windowId=${root.windowId} " +
+                "textCount=${texts.size} matched=$matched",
+            force = matched
+        )
+        return matched
+    }
+
+    /**
+     * Temporary diagnostics (grep "diag:"). Logs only while the overlay is up, or when a walk
+     * matched, so ordinary browsing (a walk per content event) stays silent.
+     */
+    private fun diagWalk(message: String, force: Boolean) {
+        if (force || overlayVisibility.isShowing) Log.d(TAG, "diag: $message")
     }
 
     private fun isBlockedScreen(event: AccessibilityEvent): Boolean {
