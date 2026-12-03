@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-03
 **Project:** `com.twohandslifted.dnslock`
-**Status:** Awaiting approval
+**Status:** Implemented (Firefox verified on-device via logcat; see Device verification)
 **Size:** Small change
 
 ## Intent and why
@@ -62,3 +62,16 @@ Exact constants (clean-poll count, timeout), exact window flags/gravity for full
 
 - `rootInActiveWindow` still returns the browser (not our overlay) while the overlay is up; if not, dismissal fires early and the overlay needs `FLAG_NOT_TOUCH_MODAL`/window-type adjustments.
 - Overlay covers the status bar and gesture-nav area adequately; Samsung One UI does not draw over it.
+
+## Device verification (Galaxy S24, One UI, Firefox 159)
+
+Verified from logcat of a real test session (temporary `diag:` logging, since removed):
+
+- Overlay adds and removes cleanly: no `show failed` / `hide failed`, no crashes.
+- **Risk 1 retired.** `rootInActiveWindow` stayed the Firefox window (same window id, 0 "root not browser" skips) while the overlay was up; the overlay does not become the active window, so dismissal does not fire early.
+- BACK returned success on every attempt and the DNS screen left within 48–312ms (median 83ms). That gap is the exposure window the overlay covers.
+- Overlay shown 0.97–1.11s with the 1000ms minimum (0.28–0.86s before the minimum was added, which was the "flash too short" complaint).
+- Repeated show/hide bursts spaced ~0.5s apart were the tester tapping back into DNS over HTTPS after each dismissal, bounced each time — inferred from timing (BACK only goes up one level; nothing navigates forward on its own), not proven by the log.
+- Minor: the first overlay of a session appears ~126ms after the match (first `addView`), later ones ~20ms. Pre-building the view in `onServiceConnected` would remove this; not done.
+
+Not captured in logs (not claimed as verified): Chrome path, the Mozilla support-page spoof check, turning the lock off while the overlay is up, and status-bar coverage.
