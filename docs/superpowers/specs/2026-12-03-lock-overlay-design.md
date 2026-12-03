@@ -45,7 +45,8 @@ Browser DNS screen blocking (Chrome "Use secure DNS", Firefox "DNS over HTTPS") 
 **`OverlayVisibility`** (pure Kotlin, JVM-unit-tested, injected clock): owns the show/hide decision.
 - `onMatch()` → marks showing, records show time, resets clean-poll count.
 - `onPoll(screenStillMatched: Boolean)` → while showing: matched resets the clean count; unmatched increments it. Returns whether the overlay should remain visible: hidden once `cleanPollsToDismiss` (2) consecutive clean polls **and** at least `minShowMs` (1000) since show, or unconditionally once `hardTimeoutMs` (3000) since show.
-- `reset()` → hide unconditionally (unlock, destroy).
+- **Suppression after a hard timeout** (added from final review): if the hard timeout dismisses the overlay while the screen *still matches*, new episodes are suppressed (`onMatch()` returns false) until a poll sees the screen gone. Otherwise the same poll that timed out would fall through to a match and instantly re-add the overlay, so the timeout would only restart its own timer. BACK keeps being sent as before. Clean dismissals never suppress.
+- `reset()` → hide unconditionally and clear suppression (unlock, destroy).
 
 **`LockOverlay`** (thin Android wrapper): `show()` / `hide()`, idempotent. One full-screen `TextView` (80% black via alpha 204, white centred text from `strings.xml`, `isClickable = true`), `TYPE_ACCESSIBILITY_OVERLAY`, `FLAG_NOT_FOCUSABLE | FLAG_LAYOUT_IN_SCREEN`, `PixelFormat.TRANSLUCENT`, `MATCH_PARENT`. Verified on device, not unit-tested.
 

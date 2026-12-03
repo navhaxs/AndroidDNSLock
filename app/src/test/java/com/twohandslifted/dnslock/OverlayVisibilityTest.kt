@@ -81,17 +81,69 @@ class OverlayVisibilityTest {
     }
 
     @Test
-    fun matchAfterDismissalStartsFreshEpisode() {
-        time = 0L
+    fun matchAfterCleanDismissalStartsFreshEpisode() {
         v.onMatch()
+        time = 100L
+        v.onPoll(false)
+        time = 200L
+        v.onPoll(false) // clean dismissal (minShowMs = 0)
         time = 3000L
-        v.onPoll(true) // hard timeout dismisses
-        v.onMatch()
+        assertTrue(v.onMatch())
         assertTrue(v.isShowing)
         time = 5999L
         assertTrue(v.onPoll(true))
         time = 6000L
-        assertFalse(v.onPoll(true))
+        assertFalse(v.onPoll(true)) // fresh 3s timeout from the new episode
+    }
+
+    // --- Hard-timeout dismissal must stick while the screen keeps matching ---------------
+
+    private fun timeOutWhileStillMatched() {
+        time = 0L
+        v.onMatch()
+        time = 3000L
+        v.onPoll(true) // hard timeout dismisses
+    }
+
+    @Test
+    fun timeoutDismissalSuppressesImmediateRematch() {
+        timeOutWhileStillMatched()
+        assertFalse(v.onMatch()) // same poll falls through to a match: must not re-show
+        assertFalse(v.isShowing)
+    }
+
+    @Test
+    fun suppressionPersistsWhileScreenStillMatches() {
+        timeOutWhileStillMatched()
+        repeat(5) {
+            time += 150L
+            assertFalse(v.onPoll(true))
+            assertFalse(v.onMatch())
+        }
+    }
+
+    @Test
+    fun cleanPollAfterTimeoutLiftsSuppression() {
+        timeOutWhileStillMatched()
+        time += 150L
+        v.onPoll(false) // screen is finally gone
+        assertTrue(v.onMatch())
+        assertTrue(v.isShowing)
+    }
+
+    @Test
+    fun cleanDismissalDoesNotSuppress() {
+        v.onMatch()
+        v.onPoll(false)
+        v.onPoll(false) // dismissed by clean polls, not by timeout
+        assertTrue(v.onMatch())
+    }
+
+    @Test
+    fun resetClearsSuppression() {
+        timeOutWhileStillMatched()
+        v.reset()
+        assertTrue(v.onMatch())
     }
 
     @Test

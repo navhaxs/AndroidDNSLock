@@ -69,8 +69,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
         }
         // Cover the screen before BACK so no touch can land on it while BACK is in flight.
         // BACK is sent regardless: LockOverlay never throws.
-        overlayVisibility.onMatch()
-        lockOverlay.show()
+        if (overlayVisibility.onMatch()) lockOverlay.show()
         poller.extend(packageName, POST_BACK_RECHECK_MS)
         if (backThrottle.shouldProceed(packageName)) performBack()
     }
@@ -103,12 +102,12 @@ class DnsLockAccessibilityService : AccessibilityService() {
         }
         // Gate closed (Chrome left settings) or another app active counts as "clean".
         val matched = isGateOpen(packageName) && browserShowsDnsScreen(packageName)
-        if (overlayVisibility.isShowing) {
-            if (overlayVisibility.onPoll(matched)) {
-                poller.extend(packageName, RECHECK_INTERVAL_MS * 2)
-            } else {
-                lockOverlay.hide()
-            }
+        // Always fed, not only while showing: a poll that sees the screen gone is what lifts
+        // the suppression left behind by a hard-timeout dismissal. hide() is idempotent.
+        if (overlayVisibility.onPoll(matched)) {
+            poller.extend(packageName, RECHECK_INTERVAL_MS * 2)
+        } else {
+            lockOverlay.hide()
         }
         if (matched) blockWithBack(packageName)
     }
