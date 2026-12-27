@@ -36,6 +36,18 @@ class ProtectedScreenMatcherTest {
         assertTrue(matches(settings, "DNS Lock", "Off", "DNS Lock shortcut", "App info", description))
     }
 
+    @Test fun ownAccessibilityPageMatchesWithoutDescriptionInTheTree() {
+        // The description is a footer that can be scrolled out of the tree (landscape, large font).
+        assertTrue(matches(settings, "DNS Lock", "Off", "DNS Lock shortcut", "App info"))
+    }
+
+    @Test fun onlyOurStoragePageMatches() {
+        // Clearing data would delete the PIN and the lock flag with it.
+        assertTrue(matches(settings, "Storage", "DNS Lock", "Version 1.0", "Clear data", "Clear cache"))
+        assertTrue(matches(settings, "DNS Lock", "Clear storage", "Clear cache"))
+        assertFalse(matches(settings, "Storage", "Maps", "Clear data", "Clear cache"))
+    }
+
     @Test fun accessibilityListDoesNotMatch() {
         assertFalse(matches(settings, "Installed apps", "Bitwarden", "DNS Lock", "Tasker"))
     }

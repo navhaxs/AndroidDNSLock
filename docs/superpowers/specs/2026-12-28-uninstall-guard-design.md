@@ -13,6 +13,8 @@ uninstall or switch off DNS Lock. Turning the lock off with the PIN releases eve
   1. DNS Lock's App Info screen.
   2. DNS Lock's own page under Settings → Accessibility (the on/off switch).
   3. The "uninstall DNS Lock?" confirmation, wherever it appears.
+  4. DNS Lock's Storage screen, where Clear data would delete the PIN and the lock with it
+     (added after review).
 - App updates (Obtainium, `adb install -r`) keep working.
 - Other apps' App Info, accessibility and uninstall screens are untouched.
 
@@ -35,8 +37,8 @@ uninstall or switch off DNS Lock. Turning the lock off with the PIN releases eve
 
 | Screen | Matches when the window shows |
 |--------|-------------------------------|
-| App Info | "DNS Lock" and a "Force stop" or "Uninstall" button |
-| Accessibility page | DNS Lock's service description (new, unique string) |
+| App Info, Storage | "DNS Lock" and a "Force stop", "Uninstall", "Clear data" or "Clear storage" button |
+| Accessibility page | "DNS Lock shortcut", or DNS Lock's service description |
 | Uninstall prompt | "DNS Lock" and uninstall wording (never the update prompt) |
 
 - Overlay text: "DNS Lock is protected. Turn off the lock in the app first."
@@ -75,11 +77,12 @@ S24 (SM-S921B), One UI, `en-AU`, default launcher One UI Home, captured 2026-12-
 | App Info, scrolled to the bottom | `com.android.settings` | `Uninstall`, `Force stop` only: the `DNS Lock` header is gone |
 | Accessibility → Installed apps | `com.android.settings` | list of names only, no switches |
 | Accessibility → DNS Lock | `com.android.settings` | `DNS Lock`, `Off`, `DNS Lock shortcut`, `App info` |
+| App Info → Storage | `com.android.settings` | `DNS Lock`, `Clear data`, `Clear cache` |
 | Uninstall prompt (intent and One UI Home) | `com.google.android.packageinstaller` | `Uninstall this app?`, `DNS Lock`, `Cancel`, `Uninstall` |
 
 - One UI Home has no uninstall dialog of its own, so the launcher is not watched.
 - Known gap: an App Info page left scrolled down while unlocked, then returned to via Recents
   after locking, is not recognised. Nothing left on screen identifies the app. Opening App Info
-  afresh always starts at the top.
+  afresh always starts at the top. Workaround: close Settings from Recents before locking.
 - Not covered: Settings → Accessibility → shortcuts lists DNS Lock as a shortcut target, and a
   shortcut can switch the service off. Blocking that picker would block it for every app.

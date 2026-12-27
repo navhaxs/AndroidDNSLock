@@ -7,6 +7,10 @@ package com.twohandslifted.dnslock
 object ProtectedScreenMatcher {
 
     private const val SETTINGS_PACKAGE = "com.android.settings"
+
+    /** Settings buttons that, next to our name, can stop, remove or reset the app. */
+    private val DANGEROUS_BUTTONS = listOf("Force stop", "Uninstall", "Clear data", "Clear storage")
+
     private val INSTALLER_PACKAGES = setOf(
         "com.android.packageinstaller",
         "com.google.android.packageinstaller",
@@ -25,13 +29,15 @@ object ProtectedScreenMatcher {
         val trimmed = texts.map { it.toString().trim() }
         // Exact match, so an app merely containing our name ("DNS Locker") is left alone.
         val namesUs = appLabel in trimmed
-        fun hasButton(label: String) = trimmed.any { it.equals(label, ignoreCase = true) }
+        fun hasText(expected: String) = trimmed.any { it.equals(expected, ignoreCase = true) }
 
         return when (packageName) {
             SETTINGS_PACKAGE ->
-                // App Info, matched on its buttons rather than any mention of uninstalling...
-                (namesUs && (hasButton("Force stop") || hasButton("Uninstall"))) ||
-                    // ...or our own page under Accessibility, the only screen with our description.
+                // App Info and Storage, matched on buttons rather than any mention of uninstalling...
+                (namesUs && DANGEROUS_BUTTONS.any(::hasText)) ||
+                    // ...or our own page under Accessibility: its shortcut row, and its
+                    // description footer, which is not always in the tree.
+                    hasText("$appLabel shortcut") ||
                     trimmed.any { it.contains(serviceDescription) }
 
             // "uninstall" wording only, so Android's update prompt for us stays usable.

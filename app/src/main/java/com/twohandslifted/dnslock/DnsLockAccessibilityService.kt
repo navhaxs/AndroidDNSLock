@@ -14,7 +14,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
 
     private val lockRepository by lazy { LockRepository(this) }
     private val throttle = EventThrottle(TREE_CHECK_THROTTLE_MS)
-    private val backThrottle = EventThrottle(BACK_COOLDOWN_MS)
+    private val backGate = BackGate(EventThrottle(BACK_COOLDOWN_MS))
     private val overlayVisibility = OverlayVisibility()
     private val lockOverlay by lazy { LockOverlay(this) }
     private var chromeInSettingsSurface = false
@@ -46,9 +46,12 @@ class DnsLockAccessibilityService : AccessibilityService() {
         updateChromeSettingsSurfaceState(event)
         if (!lockRepository.isLocked()) return
         keepWatchingAfterContentChange(event)
-        val overlayText = blockedScreenText(event) ?: return
         val packageName = event.packageName?.toString() ?: return
-        blockWithBack(packageName, overlayText)
+        if (isPrivateDnsDialog(packageName, event)) {
+            blockWithBack(packageName, R.string.lock_overlay_text, polled = false)
+        } else if (isBlockedTree(packageName, event.eventType)) {
+            blockWithBack(packageName, overlayTextFor(packageName))
+        }
     }
 
     private fun performBack() {
@@ -57,7 +60,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Covers a matched screen, sends BACK at most once per [BACK_COOLDOWN_MS], and keeps
+     * Covers a matched screen, sends BACK as [BackGate] allows ([BACK_COOLDOWN_MS]), and keeps
      * polling afterwards. If the BACK was swallowed (mid-transition, consumed by a popup)
      * the screen is still there on the next poll and — once the cooldown allows — it is
      * sent again. The cooldown also stops the immediate and polled checks from both
@@ -67,12 +70,12 @@ class DnsLockAccessibilityService : AccessibilityService() {
      * node tree: the screen behind the dialog also has a "Private DNS" row. Its polls
      * therefore read as clean and the overlay drops after the minimum show time.
      */
-    private fun blockWithBack(packageName: String, overlayText: Int) {
+    private fun blockWithBack(packageName: String, overlayText: Int, polled: Boolean = true) {
         // Cover the screen before BACK so no touch can land on it while BACK is in flight.
         // BACK is sent regardless: LockOverlay never throws.
         if (overlayVisibility.onMatch()) lockOverlay.show(overlayText)
         poller.extend(packageName, POST_BACK_RECHECK_MS)
-        if (backThrottle.shouldProceed(packageName)) performBack()
+        if (backGate.shouldSend(packageName, polled)) performBack()
     }
 
     private fun hideOverlay() {
@@ -167,22 +170,14 @@ class DnsLockAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** @return the overlay text if this event shows a screen to block, otherwise null. */
-    private fun blockedScreenText(event: AccessibilityEvent): Int? {
-        val packageName = event.packageName?.toString() ?: return null
-        val eventType = event.eventType
-
-        // Settings' Private DNS dialog is recognised from the event itself.
-        if (packageName == SETTINGS_PACKAGE &&
-            eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+    /** Settings' Private DNS dialog is recognised from the event itself, not the node tree. */
+    private fun isPrivateDnsDialog(packageName: String, event: AccessibilityEvent): Boolean =
+        packageName == SETTINGS_PACKAGE &&
+            event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
             DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)
-        ) {
-            return R.string.lock_overlay_text
-        }
 
-        if (!isTreeWalkCandidate(packageName, eventType) || !screenIsBlocked(packageName)) return null
-        return overlayTextFor(packageName)
-    }
+    private fun isBlockedTree(packageName: String, eventType: Int): Boolean =
+        isTreeWalkCandidate(packageName, eventType) && screenIsBlocked(packageName)
 
     private fun overlayTextFor(packageName: String): Int =
         if (packageName in ProtectedScreenMatcher.PACKAGES) {

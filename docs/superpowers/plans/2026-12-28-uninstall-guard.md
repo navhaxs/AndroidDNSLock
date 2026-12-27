@@ -283,7 +283,9 @@ Do not `force-stop` the app: it removes the accessibility grant. If the guard mi
 | Action, lock on | Expected |
 |-----------------|----------|
 | Open our App Info (also from launcher long-press) | overlay, back out |
-| Lock off: open our App Info, scroll to the bottom, go Home. Lock on: return via Recents | still overlay, back out |
+| Lock off: open our App Info, scroll to the bottom, go Home. Lock on: return via Recents | known gap (see spec): stays open |
+| App Info → Storage, and Settings → Storage → DNS Lock | overlay, back out; Clear data unreachable |
+| Accessibility → DNS Lock in landscape and at the largest font | overlay, back out |
 | Settings → Accessibility → Installed apps | list opens |
 | …then DNS Lock | overlay, back out |
 | Uninstall prompt (intent, launcher) | overlay, prompt closed, app still installed |
