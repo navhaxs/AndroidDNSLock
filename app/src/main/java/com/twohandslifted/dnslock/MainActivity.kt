@@ -13,6 +13,8 @@ import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -29,6 +31,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        keepContentClearOfSystemBars(findViewById(R.id.root))
 
         lockRepository = LockRepository(this)
         switchLock = findViewById(R.id.switchLock)
@@ -84,6 +87,25 @@ class MainActivity : AppCompatActivity() {
         supportFragmentManager.setFragmentResultListener(
             PinEntryDialog.RESULT_KEY, this
         ) { _, _ -> onPinVerifiedForUnlock() }
+    }
+
+    /**
+     * From Android 15 the window draws edge to edge, so the top of the screen slid under the
+     * action bar. AppCompat 1.7 and later passes the status and action bar heights down as
+     * insets (1.6 does not), and they are added to the layout's own padding here.
+     */
+    private fun keepContentClearOfSystemBars(root: View) {
+        val left = root.paddingLeft
+        val top = root.paddingTop
+        val right = root.paddingRight
+        val bottom = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(left + bars.left, top + bars.top, right + bars.right, bottom + bars.bottom)
+            insets
+        }
     }
 
     override fun onResume() {
