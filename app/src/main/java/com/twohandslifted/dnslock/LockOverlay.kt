@@ -7,14 +7,15 @@ import android.util.Log
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.TextView
+import androidx.annotation.StringRes
 
 /**
- * One full-screen, translucent-black, touch-swallowing window reading "DNS settings are locked".
+ * One full-screen, translucent-black, touch-swallowing window saying why the screen is blocked.
  * Uses TYPE_ACCESSIBILITY_OVERLAY, so it needs no permission beyond the accessibility
  * service itself; [context] must be that service. Non-focusable so it neither steals
  * window focus (rootInActiveWindow must keep resolving to the browser underneath) nor the IME.
  *
- * Both calls are idempotent and never throw: a failure to add or remove the window must not
+ * Both calls are idempotent (a repeated [show] only updates the text) and never throw: a failure to add or remove the window must not
  * crash the service or stop BACK from being sent.
  */
 class LockOverlay(private val context: Context) {
@@ -22,18 +23,21 @@ class LockOverlay(private val context: Context) {
     private var view: TextView? = null
     private var attached = false
 
-    fun show() {
-        if (attached) return
+    fun show(@StringRes textRes: Int) {
+        if (attached) {
+            view?.setText(textRes)
+            return
+        }
         try {
             val windowManager = context.getSystemService(WindowManager::class.java)
             val overlay = view ?: TextView(context).apply {
-                text = context.getString(R.string.lock_overlay_text)
                 setTextColor(Color.WHITE)
                 setBackgroundColor(Color.argb(BACKGROUND_ALPHA, 0, 0, 0))
                 gravity = Gravity.CENTER
                 textSize = 24f
                 isClickable = true
             }.also { view = it }
+            overlay.setText(textRes)
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,

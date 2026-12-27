@@ -47,7 +47,8 @@ class DnsLockAccessibilityService : AccessibilityService() {
         if (!lockRepository.isLocked()) return
         keepWatchingBrowserAfterContentChange(event)
         if (!isBlockedScreen(event)) return
-        blockWithBack(event.packageName?.toString())
+        val packageName = event.packageName?.toString() ?: return
+        blockWithBack(packageName, R.string.lock_overlay_text)
     }
 
     private fun performBack() {
@@ -56,20 +57,20 @@ class DnsLockAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Sends BACK for a browser screen match, at most once per [BACK_COOLDOWN_MS], and keeps
+     * Covers a matched screen, sends BACK at most once per [BACK_COOLDOWN_MS], and keeps
      * polling afterwards. If the BACK was swallowed (mid-transition, consumed by a popup)
      * the screen is still there on the next poll and — once the cooldown allows — it is
      * sent again. The cooldown also stops the immediate and polled checks from both
      * matching the same screen and double-popping out of Settings entirely.
+     *
+     * Settings' Private DNS dialog is detected from its event only, never re-checked in the
+     * node tree: the screen behind the dialog also has a "Private DNS" row. Its polls
+     * therefore read as clean and the overlay drops after the minimum show time.
      */
-    private fun blockWithBack(packageName: String?) {
-        if (packageName == null || (packageName != CHROME_PACKAGE && packageName != FIREFOX_PACKAGE)) {
-            performBack()
-            return
-        }
+    private fun blockWithBack(packageName: String, overlayText: Int) {
         // Cover the screen before BACK so no touch can land on it while BACK is in flight.
         // BACK is sent regardless: LockOverlay never throws.
-        if (overlayVisibility.onMatch()) lockOverlay.show()
+        if (overlayVisibility.onMatch()) lockOverlay.show(overlayText)
         poller.extend(packageName, POST_BACK_RECHECK_MS)
         if (backThrottle.shouldProceed(packageName)) performBack()
     }
@@ -109,7 +110,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
         } else {
             lockOverlay.hide()
         }
-        if (matched) blockWithBack(packageName)
+        if (matched) blockWithBack(packageName, R.string.lock_overlay_text)
     }
 
     /**
