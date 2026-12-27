@@ -5,19 +5,33 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * One UI's App Info and Storage buttons hide their label TextViews from accessibility services,
- * so the button node arrives with no text, only a description (captured from an S24).
+ * Some system action buttons hide their label TextViews from accessibility services, so the
+ * control arrives with no text, only a description: One UI's App Info and Storage buttons are
+ * Buttons (S24); AOSP's "Clear storage" is a clickable LinearLayout (LineageOS, S10e).
  */
 class NodeLabelTest {
 
     private val button = "android.widget.Button"
 
-    private fun label(className: String, text: String?, description: String?, buttons: Boolean) =
-        AccessibilityNodeTextCollector.label(className, text, description, buttons)
+    private fun label(
+        className: String,
+        text: String?,
+        description: String?,
+        buttons: Boolean,
+        clickable: Boolean = false
+    ) = AccessibilityNodeTextCollector.label(className, text, description, clickable, buttons)
 
     @Test fun buttonWithoutTextIsReadByItsDescription() {
         assertEquals("Force stop", label(button, "", "Force stop", buttons = true))
         assertEquals("Clear data", label(button, null, "Clear data", buttons = true))
+    }
+
+    @Test fun clickableControlWithoutTextIsReadByItsDescription() {
+        assertEquals(
+            "Clear storage",
+            label("android.widget.LinearLayout", "", "Clear storage", buttons = true, clickable = true)
+        )
+        assertNull(label("android.widget.LinearLayout", "", "Clear storage", buttons = false, clickable = true))
     }
 
     @Test fun visibleTextWinsOverDescription() {

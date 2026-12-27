@@ -83,6 +83,8 @@ S24 (SM-S921B), One UI, `en-AU`, default launcher One UI Home, captured 2026-12-
 - On App Info and Storage the buttons' label views are hidden from accessibility services:
   the service sees a `Button` with a description and no text. The capture tool shows both, so
   capture with `uiautomator dump --compressed` to see what the service sees.
+- AOSP Settings (LineageOS 23 on an S10e) does the same for "Clear storage", but there the
+  control is a clickable `LinearLayout`, so clickable controls are read too.
 - One UI Home has no uninstall dialog of its own, so the launcher is not watched.
 - Known gap: an App Info page left scrolled down while unlocked, then returned to via Recents
   after locking, is not recognised. Nothing left on screen identifies the app. Opening App Info
