@@ -13,7 +13,7 @@ import androidx.core.app.NotificationCompat
 class DnsLockAccessibilityService : AccessibilityService() {
 
     private val lockRepository by lazy { LockRepository(this) }
-    private val throttle = EventThrottle(BROWSER_CHECK_THROTTLE_MS)
+    private val throttle = EventThrottle(TREE_CHECK_THROTTLE_MS)
     private val backThrottle = EventThrottle(BACK_COOLDOWN_MS)
     private val overlayVisibility = OverlayVisibility()
     private val lockOverlay by lazy { LockOverlay(this) }
@@ -21,7 +21,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val poller = DeadlinePoller(
         intervalMs = RECHECK_INTERVAL_MS,
-        onPoll = ::pollBrowser,
+        onPoll = ::pollScreen,
         postDelayed = { runnable, delayMs -> handler.postDelayed(runnable, delayMs) },
         removeCallbacks = { runnable -> handler.removeCallbacks(runnable) }
     )
@@ -45,10 +45,10 @@ class DnsLockAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         updateChromeSettingsSurfaceState(event)
         if (!lockRepository.isLocked()) return
-        keepWatchingBrowserAfterContentChange(event)
-        if (!isBlockedScreen(event)) return
+        keepWatchingAfterContentChange(event)
+        val overlayText = blockedScreenText(event) ?: return
         val packageName = event.packageName?.toString() ?: return
-        blockWithBack(packageName, R.string.lock_overlay_text)
+        blockWithBack(packageName, overlayText)
     }
 
     private fun performBack() {
@@ -88,29 +88,34 @@ class DnsLockAccessibilityService : AccessibilityService() {
      * any qualifying content change we keep re-walking the tree on a fixed cadence for a
      * bounded window, rather than betting on one trailing look.
      */
-    private fun keepWatchingBrowserAfterContentChange(event: AccessibilityEvent) {
+    private fun keepWatchingAfterContentChange(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
         val packageName = event.packageName?.toString() ?: return
-        if (packageName != CHROME_PACKAGE && packageName != FIREFOX_PACKAGE) return
         if (!isGateOpen(packageName)) return
         poller.extend(packageName, RECHECK_WINDOW_MS)
     }
 
-    private fun pollBrowser(packageName: String) {
+    /**
+     * Judges whatever is in the foreground, not the package whose poll this is: the pollers of
+     * two packages (App Info -> uninstall prompt) then always agree, and one cannot count
+     * "clean" polls against the other's overlay. [pollKey] only keeps this poll loop alive.
+     */
+    private fun pollScreen(pollKey: String) {
         if (!lockRepository.isLocked()) {
             hideOverlay()
             return
         }
-        // Gate closed (Chrome left settings) or another app active counts as "clean".
-        val matched = isGateOpen(packageName) && browserShowsDnsScreen(packageName)
+        // Gate closed (Chrome left settings) or an unwatched app active counts as "clean".
+        val foreground = rootInActiveWindow?.packageName?.toString()
+        val blocked = foreground?.takeIf { isGateOpen(it) && screenIsBlocked(it) }
         // Always fed, not only while showing: a poll that sees the screen gone is what lifts
         // the suppression left behind by a hard-timeout dismissal. hide() is idempotent.
-        if (overlayVisibility.onPoll(matched)) {
-            poller.extend(packageName, RECHECK_INTERVAL_MS * 2)
+        if (overlayVisibility.onPoll(blocked != null)) {
+            poller.extend(pollKey, RECHECK_INTERVAL_MS * 2)
         } else {
             lockOverlay.hide()
         }
-        if (matched) blockWithBack(packageName, R.string.lock_overlay_text)
+        if (blocked != null) blockWithBack(blocked, overlayTextFor(blocked))
     }
 
     /**
@@ -131,16 +136,16 @@ class DnsLockAccessibilityService : AccessibilityService() {
         chromeInSettingsSurface = DnsScreenMatcher.isChromeSettingsActivity(event.className?.toString())
     }
 
-    /** Whether it is acceptable to walk this browser's node tree right now. */
+    /** Whether it is acceptable to walk this package's node tree right now. */
     private fun isGateOpen(packageName: String): Boolean = when (packageName) {
         CHROME_PACKAGE -> chromeInSettingsSurface
         FIREFOX_PACKAGE -> true
-        else -> false
+        else -> packageName in ProtectedScreenMatcher.PACKAGES
     }
 
-    private fun browserShowsDnsScreen(packageName: String): Boolean {
+    private fun screenIsBlocked(packageName: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        // The active window must belong to the browser (closes a false-positive path via
+        // The active window must belong to that package (closes a false-positive path via
         // another app, e.g. split-screen or picture-in-picture).
         if (root.packageName?.toString() != packageName) return false
         return when (packageName) {
@@ -153,25 +158,38 @@ class DnsLockAccessibilityService : AccessibilityService() {
                         skipSubtreeClassNameFragments = FIREFOX_WEB_CONTENT_CLASSES
                     )
                 )
-            else -> false
+            else -> ProtectedScreenMatcher.isProtectedScreen(
+                packageName,
+                AccessibilityNodeTextCollector.collectVisibleText(root),
+                appLabel = getString(R.string.app_name),
+                serviceDescription = getString(R.string.accessibility_service_description)
+            )
         }
     }
 
-    private fun isBlockedScreen(event: AccessibilityEvent): Boolean {
-        val packageName = event.packageName?.toString()
+    /** @return the overlay text if this event shows a screen to block, otherwise null. */
+    private fun blockedScreenText(event: AccessibilityEvent): Int? {
+        val packageName = event.packageName?.toString() ?: return null
         val eventType = event.eventType
 
-        return when {
-            packageName == SETTINGS_PACKAGE && eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
-                DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)
-
-            (packageName == CHROME_PACKAGE || packageName == FIREFOX_PACKAGE) &&
-                isBrowserDnsCandidate(packageName, eventType) ->
-                browserShowsDnsScreen(packageName)
-
-            else -> false
+        // Settings' Private DNS dialog is recognised from the event itself.
+        if (packageName == SETTINGS_PACKAGE &&
+            eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            DnsScreenMatcher.isDnsScreen(event.className?.toString(), event.text)
+        ) {
+            return R.string.lock_overlay_text
         }
+
+        if (!isTreeWalkCandidate(packageName, eventType) || !screenIsBlocked(packageName)) return null
+        return overlayTextFor(packageName)
     }
+
+    private fun overlayTextFor(packageName: String): Int =
+        if (packageName in ProtectedScreenMatcher.PACKAGES) {
+            R.string.protected_overlay_text
+        } else {
+            R.string.lock_overlay_text
+        }
 
     /**
      * Gates the (expensive, privacy-sensitive) node-tree walk to only when [isGateOpen]
@@ -180,7 +198,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
      * frequency, and throttling it risked suppressing the one event that would have
      * caught the screen.
      */
-    private fun isBrowserDnsCandidate(packageName: String, eventType: Int): Boolean {
+    private fun isTreeWalkCandidate(packageName: String, eventType: Int): Boolean {
         if (!isGateOpen(packageName)) return false
         return when (eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> true
@@ -239,7 +257,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
         private const val SETTINGS_PACKAGE = "com.android.settings"
         private const val CHROME_PACKAGE = "com.android.chrome"
         private const val FIREFOX_PACKAGE = "org.mozilla.firefox"
-        private const val BROWSER_CHECK_THROTTLE_MS = 50L
+        private const val TREE_CHECK_THROTTLE_MS = 50L
         private const val RECHECK_INTERVAL_MS = 150L
         private const val RECHECK_WINDOW_MS = 2000L
         private const val POST_BACK_RECHECK_MS = 1500L
