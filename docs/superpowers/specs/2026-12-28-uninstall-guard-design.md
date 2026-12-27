@@ -1,0 +1,85 @@
+# Uninstall guard — design
+
+Status: approved
+
+## Intent
+
+While the lock is on, the person holding the phone should not be able to casually force-stop,
+uninstall or switch off DNS Lock. Turning the lock off with the PIN releases everything.
+
+## Goals
+
+- Show the lock overlay and send BACK on:
+  1. DNS Lock's App Info screen.
+  2. DNS Lock's own page under Settings → Accessibility (the on/off switch).
+  3. The "uninstall DNS Lock?" confirmation, wherever it appears.
+- App updates (Obtainium, `adb install -r`) keep working.
+- Other apps' App Info, accessibility and uninstall screens are untouched.
+
+## Non-goals
+
+- Stopping a determined person. Safe mode and `adb uninstall` stay open on purpose: they are
+  the way back in after a forgotten PIN.
+- Play Store's own uninstall button, Developer options → Running services, factory reset.
+- Non-English system language. Matching relies on the English system strings.
+
+## Approaches
+
+1. **Accessibility guard (chosen).** Recognise the three screens by their visible text, then
+   overlay + BACK. Reuses what already works for DNS screens. Depends on vendor wording.
+2. **Device admin.** Android itself disables Uninstall. But admin can be deactivated, so that
+   screen would need guarding too, and it does not cover the accessibility switch.
+3. **Both.** Strongest, most setup. Can be added later on top of 1.
+
+## Behaviour
+
+| Screen | Matches when the window shows |
+|--------|-------------------------------|
+| App Info | "DNS Lock" and a "Force stop" or "Uninstall" button |
+| Accessibility page | DNS Lock's service description (new, unique string) |
+| Uninstall prompt | "DNS Lock" and uninstall wording (never the update prompt) |
+
+- Overlay text: "DNS Lock is protected. Turn off the lock in the app first."
+- Overlay timing is the existing one: at least 1 s, at most 3 s. BACK repeats (500 ms
+  cooldown) while the screen is still matched.
+- Screens load late, so these are re-checked on content changes and polled, as for browsers.
+- Screen text is read in memory only, never stored or logged.
+
+## Also included
+
+Overlay on the Settings → Private DNS dismissal (today it sends BACK only).
+
+## Consequence to accept
+
+While locked you cannot open DNS Lock's App Info either, so changing its battery or
+notification settings means unlocking first. A forgotten PIN means safe mode or `adb`.
+
+## Device check before writing matchers
+
+Capture the three screens on the S24 (Samsung Settings, the package installer, and One UI
+Home if it shows its own uninstall dialog). Exact strings and package names come from that
+capture and become unit-test fixtures.
+
+## Verification
+
+Unit tests for the matchers. On the S24: each of the three screens is bounced; unlock releases
+them; another app's App Info opens normally; an update over the installed app succeeds.
+
+## Device capture
+
+S24 (SM-S921B), One UI, `en-AU`, default launcher One UI Home, captured 2026-12-28.
+
+| Screen | Package | Matched text |
+|--------|---------|--------------|
+| App Info, at top | `com.android.settings` | `DNS Lock`, `Uninstall`, `Force stop` |
+| App Info, scrolled to the bottom | `com.android.settings` | `Uninstall`, `Force stop` only: the `DNS Lock` header is gone |
+| Accessibility → Installed apps | `com.android.settings` | list of names only, no switches |
+| Accessibility → DNS Lock | `com.android.settings` | `DNS Lock`, `Off`, `DNS Lock shortcut`, `App info` |
+| Uninstall prompt (intent and One UI Home) | `com.google.android.packageinstaller` | `Uninstall this app?`, `DNS Lock`, `Cancel`, `Uninstall` |
+
+- One UI Home has no uninstall dialog of its own, so the launcher is not watched.
+- Known gap: an App Info page left scrolled down while unlocked, then returned to via Recents
+  after locking, is not recognised. Nothing left on screen identifies the app. Opening App Info
+  afresh always starts at the top.
+- Not covered: Settings → Accessibility → shortcuts lists DNS Lock as a shortcut target, and a
+  shortcut can switch the service off. Blocking that picker would block it for every app.
