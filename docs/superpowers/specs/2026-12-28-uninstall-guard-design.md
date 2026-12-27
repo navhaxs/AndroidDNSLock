@@ -117,3 +117,22 @@ left scrolled down from before the lock was on. It stayed open with Force stop a
 
 Not verified: accessibility page in landscape or at the largest font; a fast tap on Force stop
 before the overlay appears; reaching the Storage page by any route other than a page left open.
+
+### S10e (SM-G970F), LineageOS, Android 16, Lawnchair
+
+Debug build of commit `1ce6619`, same day. Testing here found two bugs, both fixed:
+
+- "Clear storage" is a clickable layout, not a button, so the Storage page was not recognised.
+- With `notificationTimeout="100"`, Android delivered only the latest event of each type per
+  100 ms. Lawnchair closing its popup replaced the uninstall prompt's own events, so the prompt
+  opened from a long-press usually stayed usable. The timeout is now 0.
+
+With the lock on, after both fixes: App Info (intent, long-press), uninstall prompt (intent,
+long-press, three times each), Storage page, accessibility page, Private DNS, Firefox DNS over
+HTTPS and Chrome secure DNS are bounced. The accessibility list, apps list and search, and
+another app's App Info, Storage page and uninstall prompt open.
+
+Not verified on the S10e: the update prompt (AOSP's installer refuses to be opened from `adb`)
+and the lock-off release with the final build.
+
+The S24 results above predate these two fixes; the S24 has not been retested with them.
