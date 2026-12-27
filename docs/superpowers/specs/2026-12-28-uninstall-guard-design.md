@@ -1,6 +1,6 @@
 # Uninstall guard — design
 
-Status: approved
+Status: implemented; verified on device except as listed under Device verification
 
 ## Intent
 
@@ -89,3 +89,29 @@ S24 (SM-S921B), One UI, `en-AU`, default launcher One UI Home, captured 2026-12-
   afresh always starts at the top. Workaround: close Settings from Recents before locking.
 - Not covered: Settings → Accessibility → shortcuts lists DNS Lock as a shortcut target, and a
   shortcut can switch the service off. Blocking that picker would block it for every app.
+
+## Device verification
+
+S24 (SM-S921B), 2026-12-28, release-signed build of commit `6d8852b`.
+
+With the lock on:
+
+| Check | Result |
+|-------|--------|
+| App Info (intent, and launcher long-press) | bounced; overlay shows 110-160 ms after the page draws |
+| Storage page, returned to after locking | bounced |
+| Uninstall prompt (intent, and launcher long-press) | bounced; app still installed |
+| Accessibility → Installed apps, then DNS Lock | list opens; DNS Lock page bounced |
+| Private DNS, Firefox DNS over HTTPS, Chrome secure DNS | bounced |
+| Another app's App Info and uninstall prompt | open |
+| Settings app list, and a search showing DNS Lock | open |
+| Update prompt for DNS Lock | stays open, update succeeded (confirmed by the user) |
+
+With the lock off: App Info, uninstall prompt, accessibility page and Private DNS all open with
+no overlay.
+
+Known gap, seen on device: returning from the bounced Storage page landed on an App Info page
+left scrolled down from before the lock was on. It stayed open with Force stop available.
+
+Not verified: accessibility page in landscape or at the largest font; a fast tap on Force stop
+before the overlay appears; reaching the Storage page by any route other than a page left open.
