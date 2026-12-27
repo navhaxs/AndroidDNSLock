@@ -163,7 +163,7 @@ class DnsLockAccessibilityService : AccessibilityService() {
                 )
             else -> ProtectedScreenMatcher.isProtectedScreen(
                 packageName,
-                AccessibilityNodeTextCollector.collectVisibleText(root),
+                AccessibilityNodeTextCollector.collectVisibleText(root, includeButtonDescriptions = true),
                 appLabel = getString(R.string.app_name),
                 serviceDescription = getString(R.string.accessibility_service_description)
             )

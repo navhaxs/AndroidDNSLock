@@ -80,6 +80,9 @@ S24 (SM-S921B), One UI, `en-AU`, default launcher One UI Home, captured 2026-12-
 | App Info → Storage | `com.android.settings` | `DNS Lock`, `Clear data`, `Clear cache` |
 | Uninstall prompt (intent and One UI Home) | `com.google.android.packageinstaller` | `Uninstall this app?`, `DNS Lock`, `Cancel`, `Uninstall` |
 
+- On App Info and Storage the buttons' label views are hidden from accessibility services:
+  the service sees a `Button` with a description and no text. The capture tool shows both, so
+  capture with `uiautomator dump --compressed` to see what the service sees.
 - One UI Home has no uninstall dialog of its own, so the launcher is not watched.
 - Known gap: an App Info page left scrolled down while unlocked, then returned to via Recents
   after locking, is not recognised. Nothing left on screen identifies the app. Opening App Info
